@@ -38,6 +38,7 @@ type groupDef struct {
 
 // ReadInventory reads an INI, YAML or JSON inventory file.
 // Files with no extension use YAML if the document starts with a mapping.
+// INI group references may point to sections declared later in the file.
 func ReadInventory(path string) (*Inventory, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -270,6 +271,13 @@ func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 
 func (inv *Inventory) readINI(src string) error {
 	section, kind := "ungrouped", ""
+	defined := map[string]bool{"all": true, "ungrouped": true}
+	type groupReference struct {
+		section string
+		child   string
+		line    int
+	}
+	var pending []groupReference
 	sc := bufio.NewScanner(strings.NewReader(src))
 	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
@@ -279,9 +287,16 @@ func (inv *Inventory) readINI(src string) error {
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			section, kind, _ = strings.Cut(strings.Trim(line, "[]"), ":")
 			inv.group(section)
+			switch kind {
+			case "", "children":
+				defined[section] = true
+			case "vars":
+				if !defined[section] {
+					pending = append(pending, groupReference{section: section, line: n})
+				}
+			}
 			continue
 		}
-		fields := strings.Fields(line)
 		switch kind {
 		case "vars":
 			k, v, ok := strings.Cut(line, "=")
@@ -290,8 +305,13 @@ func (inv *Inventory) readINI(src string) error {
 			}
 			inv.group(section).vars[strings.TrimSpace(k)] = unquote(strings.TrimSpace(v))
 		case "children":
-			inv.group(section).children = append(inv.group(section).children, fields[0])
-			inv.group(fields[0])
+			child := strings.Fields(line)[0]
+			group := inv.group(section)
+			group.children = append(group.children, child)
+			inv.group(child)
+			if !defined[child] {
+				pending = append(pending, groupReference{section: section, child: child, line: n})
+			}
 		case "":
 			// A host line splits as a shell would, as Ansible's shlex does,
 			// so a quoted value keeps its spaces:
@@ -316,7 +336,18 @@ func (inv *Inventory) readINI(src string) error {
 			return fmt.Errorf("line %d: unknown section kind %q", n, kind)
 		}
 	}
-	return sc.Err()
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	for _, ref := range pending {
+		switch {
+		case ref.child == "" && !defined[ref.section]:
+			return fmt.Errorf("line %d: [%s:vars] is for group %q, which the file doesn't define", ref.line, ref.section, ref.section)
+		case ref.child != "" && !defined[ref.child]:
+			return fmt.Errorf("line %d: [%s:children] names group %q, which the file doesn't define", ref.line, ref.section, ref.child)
+		}
+	}
+	return nil
 }
 
 func unquote(s string) string { return strings.Trim(s, `"'`) }

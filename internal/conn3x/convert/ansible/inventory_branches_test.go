@@ -18,6 +18,9 @@ func TestReadInventoryRefuses(t *testing.T) {
 	for name, c := range map[string]struct{ src, want string }{
 		"nul.ini":     {"web1\x00\n", "has a NUL byte"},
 		"vars.ini":    {"[web:vars]\nnovalue\n", "line 2: expected key=value"},
+		"nogroup.ini": {"[web]\nweb1\n\n[wbe:vars]\nhttp_port=8080\n", `line 4: [wbe:vars] is for group "wbe", which the file doesn't define`},
+		"nochild.ini": {"[web]\nweb1\n\n[prod:children]\nweb\ndbs\n", `line 6: [prod:children] names group "dbs", which the file doesn't define`},
+		"first.ini":   {"[prod:children]\ndbs\n[wbe:vars]\nhttp_port=8080\n", `line 2: [prod:children] names group "dbs", which the file doesn't define`},
 		"kind.ini":    {"[web:other]\nx\n", `line 2: unknown section kind "other"`},
 		"quote.ini":   {"web1 a='open\n", "line 1:"},
 		"range.ini":   {"web[1:x]\n", `line 1: host pattern "web[1:x]"`},
@@ -34,6 +37,35 @@ func TestReadInventoryRefuses(t *testing.T) {
 		if _, err := ReadInventory(p); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
+	}
+}
+
+func TestReadInventoryForwardINIGroupReferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hosts.ini")
+	writeFile(t, path, `[all:vars]
+region=eu
+[ungrouped:vars]
+role=none
+[prod:children]
+cluster
+[web:vars]
+tier=frontend
+[cluster:children]
+web
+[web]
+web1
+`)
+	inv, err := ReadInventory(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod := inv.Group("prod")
+	if got := prod.Names(); !slices.Equal(got, []string{"web1"}) {
+		t.Errorf("prod hosts = %v, want [web1]", got)
+	}
+	vars := prod.Vars("web1")
+	if vars["region"] != "eu" || vars["tier"] != "frontend" {
+		t.Errorf("web1 vars = %v", vars)
 	}
 }
 
