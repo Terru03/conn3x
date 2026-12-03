@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opentofu/opentofu/internal/command"
 	"github.com/opentofu/opentofu/internal/configs"
 )
 
@@ -65,6 +66,48 @@ func TestRunRefusesBeforeAnyHost(t *testing.T) {
 		if code := runRun(context.Background(), o, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), want) {
 			t.Errorf("%+v: exit %d, %q, want %q", o, code, errOut.String(), want)
 		}
+	}
+}
+
+func TestRunFlagChecks(t *testing.T) {
+	inv := filepath.Join(t.TempDir(), "inventory.ini")
+	if err := os.WriteFile(inv, []byte("web1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name  string
+		flags []string
+		err   string
+	}{
+		{"zero forks", []string{"-forks", "0"}, "Error: -forks must be at least 1"},
+		{"negative forks", []string{"-forks", "-3"}, "Error: -forks must be at least 1"},
+		{"negative port", []string{"-port", "-1"}, "Error: -port must be between 1 and 65535"},
+		{"oversized port", []string{"-port", "65536"}, "Error: -port must be between 1 and 65535"},
+		{"defaults", nil, ""},
+		{"zero port", []string{"-forks", "10", "-port", "0"}, ""},
+		{"valid port", []string{"-forks", "1", "-port", "22"}, ""},
+		{"max port", []string{"-port", "65535"}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := runCommand()
+			args := append([]string{"-i", inv, "-list-hosts"}, tt.flags...)
+			if diags := cmd.CommandLine.ParseLegacy(append(args, "all")); diags.HasErrors() {
+				t.Fatal(diags.Err())
+			}
+			var out, errOut bytes.Buffer
+			oldOut, oldErr := stdout, stderr
+			stdout, stderr = &out, &errOut
+			t.Cleanup(func() { stdout, stderr = oldOut, oldErr })
+
+			code := cmd.Run(command.Meta{})
+			if tt.err != "" {
+				if code != 1 || strings.TrimSpace(errOut.String()) != tt.err || out.Len() != 0 {
+					t.Errorf("exit %d, out %q, err %q, want %q", code, out.String(), errOut.String(), tt.err)
+				}
+			} else if code != 0 || !strings.Contains(out.String(), "web1") || errOut.Len() != 0 {
+				t.Errorf("exit %d, out %q, err %q", code, out.String(), errOut.String())
+			}
+		})
 	}
 }
 

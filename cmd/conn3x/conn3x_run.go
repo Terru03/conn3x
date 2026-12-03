@@ -112,9 +112,25 @@ Each host is checked against known_hosts, as a plan checks it. Exits 0 when ever
 	c.CommandLine.IntVar(&o.forks, "forks", 10, "How many hosts to run on at once.")
 	c.CommandLine.StringVar(&o.batchSize, "batch-size", "", "Run on this many hosts at a time, or a percentage such as 20%, starting the next batch only once a batch is done.")
 	c.CommandLine.IntVar(&o.maxFailures, "max-failures", 0, "With -batch-size, how many hosts may fail before no more batches start.")
-	c.Run = func(command.Meta) int { return runRun(context.Background(), o, stdout, os.Stderr) }
+	c.Run = func(command.Meta) int {
+		if err := checkRunFlags(o); err != nil {
+			fmt.Fprintln(stderr, "Error:", err)
+			return 1
+		}
+		return runRun(context.Background(), o, stdout, os.Stderr)
+	}
 	c.GroupID = command.OtherCommandGroup.ID
 	return c
+}
+
+func checkRunFlags(o runOptions) error {
+	if o.forks < 1 {
+		return errors.New("-forks must be at least 1")
+	}
+	if o.port < 0 || o.port > 65535 {
+		return errors.New("-port must be between 1 and 65535")
+	}
+	return nil
 }
 
 type runHost struct {
