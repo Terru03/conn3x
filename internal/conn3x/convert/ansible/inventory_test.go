@@ -4,6 +4,7 @@
 package ansible
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -163,6 +164,50 @@ func TestInventoryHostRanges(t *testing.T) {
 	}
 	if got := inv.Group("web").Names(); strings.Join(got, ",") != "web1,web2" || inv.Group("web").Vars("web2")["ansible_user"] != "deploy" {
 		t.Errorf("web = %v", got)
+	}
+}
+
+func TestReadInventoryHostPorts(t *testing.T) {
+	for _, tt := range []struct {
+		pattern  string
+		override string
+		want     map[string]string
+	}{
+		{pattern: "web2:2222", want: map[string]string{"web2": "2222"}},
+		{pattern: "192.0.2.5:2222", want: map[string]string{"192.0.2.5": "2222"}},
+		{pattern: "web[01:03]:2222", want: map[string]string{"web01": "2222", "web02": "2222", "web03": "2222"}},
+		{pattern: "web[01:02]", want: map[string]string{"web01": "", "web02": ""}},
+		{pattern: "2001:db8::1", want: map[string]string{"2001:db8::1": ""}},
+		{pattern: "[2001:db8::1]:2222", want: map[string]string{"2001:db8::1": "2222"}},
+		{pattern: "web2:abc", want: map[string]string{"web2:abc": ""}},
+		{pattern: "other:2222", override: "22", want: map[string]string{"other": "22"}},
+	} {
+		iniEntry, yamlVars := tt.pattern, "{}"
+		if tt.override != "" {
+			iniEntry += " ansible_port=" + tt.override
+			yamlVars = fmt.Sprintf("{ansible_port: %q}", tt.override)
+		}
+		for file, source := range map[string]string{
+			"hosts.ini": "[web]\n" + iniEntry + "\n",
+			"hosts.yml": fmt.Sprintf("web:\n  hosts:\n    %q: %s\n", tt.pattern, yamlVars),
+		} {
+			t.Run(file+"/"+tt.pattern, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), file)
+				writeFile(t, path, source)
+				inv, err := ReadInventory(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				web := inv.Group("web")
+				got := map[string]string{}
+				for _, host := range web.Names() {
+					got[host] = web.Vars(host)["ansible_port"]
+				}
+				if !reflect.DeepEqual(got, tt.want) {
+					t.Errorf("hosts and ports = %v, want %v", got, tt.want)
+				}
+			})
+		}
 	}
 }
 

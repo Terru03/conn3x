@@ -6,6 +6,7 @@ package ansible
 import (
 	"bufio"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,6 +39,7 @@ type groupDef struct {
 
 // ReadInventory reads an INI, YAML or JSON inventory file.
 // Files with no extension use YAML if the document starts with a mapping.
+// Inventory hosts can set SSH ports with a numeric suffix such as web1:2222.
 func ReadInventory(path string) (*Inventory, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -177,7 +179,8 @@ func (inv *Inventory) group(name string) *groupDef {
 }
 
 func (inv *Inventory) addHost(group, pattern string, vars map[string]string) error {
-	names, err := expandRange(pattern)
+	host, port := splitInventoryHostPort(pattern)
+	names, err := expandRange(host)
 	if err != nil {
 		return fmt.Errorf("host pattern %q: %w", pattern, err)
 	}
@@ -190,11 +193,52 @@ func (inv *Inventory) addHost(group, pattern string, vars map[string]string) err
 			inv.hostVars[name] = hv
 			inv.order = append(inv.order, name)
 		}
+		if port != "" {
+			hv["ansible_port"] = port
+		}
 		for k, v := range vars {
 			hv[k] = v
 		}
 	}
 	return nil
+}
+
+// splitInventoryHostPort finds a port outside host ranges and IPv6 addresses.
+func splitInventoryHostPort(pattern string) (string, string) {
+	colon := strings.LastIndexByte(pattern, ':')
+	if colon <= 0 || colon == len(pattern)-1 {
+		return pattern, ""
+	}
+	host, port := pattern[:colon], pattern[colon+1:]
+	if strings.Trim(port, "0123456789") != "" {
+		return pattern, ""
+	}
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		inner := host[1 : len(host)-1]
+		if addr, err := netip.ParseAddr(inner); err == nil && addr.Is6() {
+			return inner, port
+		}
+	}
+	depth := 0
+	for _, c := range host {
+		switch c {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth < 0 {
+				return pattern, ""
+			}
+		case ':':
+			if depth == 0 {
+				return pattern, ""
+			}
+		}
+	}
+	if depth != 0 {
+		return pattern, ""
+	}
+	return host, port
 }
 
 // maxRange is how many hosts one pattern may expand to.
