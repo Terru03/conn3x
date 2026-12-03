@@ -71,6 +71,18 @@ func TestLoadTask(t *testing.T) {
 	if err != nil || args["job"].LengthInt() != 1 || args["job"].Index(cty.NumberIntVal(0)).GetAttr("command").AsString() != "backup 1.2" {
 		t.Errorf("cron args = %v, %v", args, err)
 	}
+	typo, err := loadTask(write(`task "a" {
+  step "pkg" {
+    package { nam = "htop" }
+  }
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := typo.steps[0].args(context.Background(), params, host); err == nil || !strings.Contains(err.Error(), `"name" is required`) || !strings.Contains(err.Error(), `Did you mean "name"`) {
+		t.Errorf("missing required argument and typo hint: %v", err)
+	}
 	bad, err := loadTask(write("task \"a\" {\n  step \"x\" {\n    file {\n      path = \"/x\"\n      id   = \"y\"\n    }\n  }\n}\n"))
 	if err != nil {
 		t.Fatal(err)

@@ -119,6 +119,20 @@ func TestRunPlanRefusesBeforeAnyRun(t *testing.T) {
 			t.Errorf("%s: exit %d, out %q, err %q", want, code, out.String(), errOut.String())
 		}
 	}
+	for field, attributes := range map[string]string{
+		"hosts":  "    hosts = [first.x, second.x]\n",
+		"params": "    hosts = \"all\"\n    params = { v = [first.x, second.x] }\n",
+	} {
+		run := "  run \"b\" {\n    task = \"t.task.hcl\"\n" + attributes + "  }\n"
+		plan := write("p.plan.hcl", "plan \"p\" {\n"+ok+run+"}\n")
+		var out, errOut bytes.Buffer
+		code := runRun(context.Background(), runOptions{inventory: inv, plan: plan, pattern: "all"}, &out, &errOut)
+		message := errOut.String()
+		if code != 1 || out.Len() != 0 || !strings.Contains(message, "run b: "+field+":") ||
+			!strings.Contains(message, `variable named "first"`) || !strings.Contains(message, `variable named "second"`) {
+			t.Errorf("%s: exit %d, out %q, err %q", field, code, out.String(), message)
+		}
+	}
 	for want, body := range map[string]string{
 		"must hold one plan block, not 2":     "plan \"p\" {\n" + ok + "}\nplan \"q\" {\n" + ok + "}\n",
 		"run a: task must be the task file's": "plan \"p\" {\n  run \"a\" {\n    task  = 1 + nope\n    hosts = \"all\"\n  }\n}\n",

@@ -173,7 +173,7 @@ func (s taskStep) args(ctx context.Context, params, host cty.Value) (map[string]
 	delete(noSSH.BlockTypes, "ssh")
 	val, diags := hcldec.Decode(s.body, noSSH.DecoderSpec(), ectx)
 	if diags.HasErrors() {
-		return nil, fmt.Errorf("step %s: %s", s.name, diags.Error())
+		return nil, fmt.Errorf("step %s: %s", s.name, formatDiagnosticErrors(diags))
 	}
 	out := map[string]cty.Value{}
 	for name, v := range val.AsValueMap() {
@@ -187,6 +187,16 @@ func (s taskStep) args(ctx context.Context, params, host cty.Value) (map[string]
 		out[name] = v
 	}
 	return out, nil
+}
+
+func formatDiagnosticErrors(diags hcl.Diagnostics) string {
+	messages := make([]string, 0, len(diags))
+	for _, diag := range diags {
+		if diag.Severity == hcl.DiagError {
+			messages = append(messages, diag.Error())
+		}
+	}
+	return strings.Join(messages, "; ")
 }
 
 // taskResult is one step's outcome on one host.
