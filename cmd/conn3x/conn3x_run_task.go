@@ -46,6 +46,18 @@ var taskSchema = &hcl.BodySchema{
 	},
 }
 
+// ansibleTaskModuleHints gives the Conn3x task block for these Ansible names.
+var ansibleTaskModuleHints = map[string]string{
+	"apt":             "package",
+	"dnf":             "package",
+	"get_url":         "download",
+	"lineinfile":      "line",
+	"shell":           "command",
+	"systemd":         "service",
+	"systemd_service": "service",
+	"yum":             "package",
+}
+
 // loadTask reads the one task in path.
 func loadTask(path string) (*runTask, error) {
 	f, diags := hclparse.NewParser().ParseHCLFile(path)
@@ -87,6 +99,9 @@ func loadTask(path string) (*runTask, error) {
 			mod := blocks.Type
 			typ, ok := modules[mod]
 			if !ok {
+				if replacement, ok := ansibleTaskModuleHints[mod]; ok {
+					return nil, fmt.Errorf("step %s: %q is Ansible's name; in a task, it's a %s block, with its own arguments", name, mod, replacement)
+				}
 				return nil, fmt.Errorf("step %s: %q isn't a module a task can run", name, mod)
 			}
 			// Junos and VyOS steps outside a circuit commit on their own.
@@ -124,6 +139,9 @@ func paramDefault(b *hcl.Block) (*cty.Value, error) {
 func stepModuleBlock(body hcl.Body) (*hcl.Block, hcl.Diagnostics) {
 	var schema hcl.BodySchema
 	for name := range configs.Conn3xStepModules() {
+		schema.Blocks = append(schema.Blocks, hcl.BlockHeaderSchema{Type: name})
+	}
+	for name := range ansibleTaskModuleHints {
 		schema.Blocks = append(schema.Blocks, hcl.BlockHeaderSchema{Type: name})
 	}
 	content, diags := body.Content(&schema)

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
+
+	"github.com/opentofu/opentofu/internal/configs"
 )
 
 func TestLoadTask(t *testing.T) {
@@ -95,6 +97,7 @@ func TestLoadTask(t *testing.T) {
 	for body, want := range map[string]string{
 		"task \"a\" {\n}\n":                      "has no steps",
 		"task \"a\" {\n  step \"x\" {\n  }\n}\n": "holds one module block",
+		"task \"t\" {\n  step \"pkg\" {\n    apt { name = \"htop\" }\n  }\n}\n":            `step pkg: "apt" is Ansible's name; in a task, it's a package block`,
 		"task \"a\" {\n  step \"x\" {\n    eos_vlan {\n      vlan_id = 1\n    }\n  }\n}\n": "only runs in a circuit",
 		"task \"a\" {\n" + cmd("x") + cmd("x") + "}\n":                                     "two steps named x",
 		"task \"a\" {\n" + cmd("x") + "}\ntask \"b\" {\n" + cmd("x") + "}\n":               "one task block",
@@ -111,6 +114,18 @@ func TestLoadTask(t *testing.T) {
 	for _, mod := range []string{"junos_vlan", "vyos_hostname"} {
 		if _, err := loadTask(write("task \"a\" {\n  step \"x\" {\n    " + mod + " {\n    }\n  }\n}\n")); err != nil {
 			t.Errorf("%s: %v", mod, err)
+		}
+	}
+}
+
+func TestTaskAnsibleModuleHints(t *testing.T) {
+	modules := configs.Conn3xStepModules()
+	for name, replacement := range ansibleTaskModuleHints {
+		if _, ok := modules[name]; ok {
+			t.Errorf("%q is a Conn3x step module, so its hint would never show", name)
+		}
+		if typ, ok := modules[replacement]; !ok || strings.HasPrefix(typ, "conn3x_eos_") {
+			t.Errorf("%q points to %q, which isn't a task module", name, replacement)
 		}
 	}
 }
