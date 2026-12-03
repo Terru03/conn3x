@@ -56,11 +56,14 @@ func ReadInventory(path string) (*Inventory, error) {
 	case "", ".yml", ".yaml", ".json":
 		var doc yaml.Node
 		err = parse(src, &doc)
-		// Keep validation errors when YAML has a root mapping.
-		if ext == "" && (len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode) {
+		hasMapping := len(doc.Content) != 0 && doc.Content[0].Kind == yaml.MappingNode
+		switch {
+		case ext == "" && !hasMapping && (err == nil || !startsWithYAMLKey(string(src))):
 			err = inv.readINI(string(src))
-		} else if err == nil && len(doc.Content) != 0 {
+		case err == nil && hasMapping:
 			err = inv.readYAML(doc.Content[0])
+		case err == nil && len(doc.Content) != 0:
+			err = fmt.Errorf("expected a mapping at the top")
 		}
 	default:
 		err = inv.readINI(string(src))
@@ -82,6 +85,23 @@ func ReadInventory(path string) (*Inventory, error) {
 		return nil, err
 	}
 	return inv, nil
+}
+
+// startsWithYAMLKey spots a top-level key with no value on its line.
+func startsWithYAMLKey(src string) bool {
+	for line := range strings.SplitSeq(src, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line == "---" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, ":")
+		if !ok || key == "" || strings.ContainsAny(key, " \t=;[]{}") {
+			return false
+		}
+		value = strings.TrimSpace(value)
+		return value == "" || strings.HasPrefix(value, "#")
+	}
+	return false
 }
 
 // readVarsDir reads a group_vars or host_vars directory as Ansible does:
