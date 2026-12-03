@@ -88,6 +88,34 @@ func TestLoadTask(t *testing.T) {
 	if _, err := paramValues("task deploy", task.params, nil); err == nil || !strings.Contains(err.Error(), "needs param version") {
 		t.Errorf("missing param: %v", err)
 	}
+	for _, tt := range []struct {
+		name  string
+		given map[string]cty.Value
+		want  string
+	}{
+		{
+			"misspelt required param",
+			map[string]cty.Value{"versoin": cty.StringVal("1.2")},
+			`task deploy has no param "versoin"; did you mean "version"?`,
+		},
+		{
+			"misspelt optional param",
+			map[string]cty.Value{"version": cty.StringVal("1.2"), "portt": cty.NumberIntVal(8080)},
+			`task deploy has no param "portt"; did you mean "port"?`,
+		},
+		{
+			"no close match",
+			map[string]cty.Value{"version": cty.StringVal("1.2"), "zzz": cty.StringVal("x")},
+			`task deploy has no param "zzz"`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := paramValues("task deploy", task.params, tt.given)
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("paramValues error = %v, want %q", err, tt.want)
+			}
+		})
+	}
 
 	cmd := func(name string) string {
 		return "  step \"" + name + "\" {\n    command {\n      command = \"true\"\n    }\n  }\n"
