@@ -16,24 +16,52 @@ func TestReadInventoryRefuses(t *testing.T) {
 		t.Errorf("missing: %v", err)
 	}
 	for name, c := range map[string]struct{ src, want string }{
-		"nul.ini":     {"web1\x00\n", "has a NUL byte"},
-		"vars.ini":    {"[web:vars]\nnovalue\n", "line 2: expected key=value"},
-		"kind.ini":    {"[web:other]\nx\n", `line 2: unknown section kind "other"`},
-		"quote.ini":   {"web1 a='open\n", "line 1:"},
-		"range.ini":   {"web[1:x]\n", `line 1: host pattern "web[1:x]"`},
-		"loop.ini":    {"[a:children]\nb\n[b:children]\na\n", "is a child of itself"},
-		"bad.yml":     {"all: [\n", "bad.yml:"},
-		"bad.json":    {"all: [\n", "bad.json:"},
-		"range":       {"all:\n  hosts:\n    'web[3:1]': {}\n", `host pattern "web[3:1]"`},
-		"range.yml":   {"all:\n  hosts:\n    'web[3:1]': {}\n", `host pattern "web[3:1]"`},
-		"child.yml":   {"all:\n  children:\n    web:\n      hosts:\n        'x]': {}\n", "a ] without a ["},
-		"toomany.ini": {"h[0:99][0:999]\n", "it makes more than 10000 hosts"},
+		"nul.ini":           {"web1\x00\n", "has a NUL byte"},
+		"vars.ini":          {"[web:vars]\nnovalue\n", "line 2: expected key=value"},
+		"kind.ini":          {"[web:other]\nx\n", `line 2: unknown section kind "other"`},
+		"quote.ini":         {"web1 a='open\n", "line 1:"},
+		"range.ini":         {"web[1:x]\n", `line 1: host pattern "web[1:x]"`},
+		"loop.ini":          {"[a:children]\nb\n[b:children]\na\n", "is a child of itself"},
+		"bad.yml":           {"all: [\n", "bad.yml:"},
+		"bad.json":          {"all: [\n", "bad.json:"},
+		"hosts-list.yml":    {"all:\n  children:\n    web:\n      hosts: [web1, web2]\n", `group "web": hosts must be a mapping of host names, not a list`},
+		"hosts-list.json":   {`{"all":{"hosts":["web1"]}}`, `group "all": hosts must be a mapping of host names, not a list`},
+		"vars-list.yml":     {"web: {vars: [region]}\n", `group "web": vars must be a mapping of variable names, not a list`},
+		"children-bool.yml": {"web: {children: true}\n", `group "web": children must be a mapping of group names, not a scalar`},
+		"range":             {"all:\n  hosts:\n    'web[3:1]': {}\n", `host pattern "web[3:1]"`},
+		"range.yml":         {"all:\n  hosts:\n    'web[3:1]': {}\n", `host pattern "web[3:1]"`},
+		"child.yml":         {"all:\n  children:\n    web:\n      hosts:\n        'x]': {}\n", "a ] without a ["},
+		"toomany.ini":       {"h[0:99][0:999]\n", "it makes more than 10000 hosts"},
 	} {
 		p := filepath.Join(t.TempDir(), name)
 		writeFile(t, p, c.src)
 		if _, err := ReadInventory(p); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
+	}
+}
+
+func TestReadInventorySingleNameSections(t *testing.T) {
+	for name, src := range map[string]string{
+		"hosts.yml":  "web: {hosts: web1, vars: null}\nprod: {children: web}\nempty: {hosts: '', children: null}\n",
+		"hosts.json": `{"web":{"hosts":"web1","vars":null},"prod":{"children":"web"},"empty":{"hosts":"","children":null}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), name)
+			writeFile(t, path, src)
+			inv, err := ReadInventory(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, group := range []string{"web", "prod"} {
+				if got := inv.Group(group).Names(); !slices.Equal(got, []string{"web1"}) {
+					t.Errorf("%s hosts = %v, want [web1]", group, got)
+				}
+			}
+			if got := inv.Group("empty").Names(); len(got) != 0 {
+				t.Errorf("empty hosts = %v", got)
+			}
+		})
 	}
 }
 

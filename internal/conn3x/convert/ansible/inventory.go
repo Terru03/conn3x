@@ -38,6 +38,7 @@ type groupDef struct {
 
 // ReadInventory reads an INI, YAML or JSON inventory file.
 // Files with no extension use YAML if the document starts with a mapping.
+// In YAML and JSON, hosts and children can name one entry or use a mapping.
 func ReadInventory(path string) (*Inventory, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -333,7 +334,11 @@ func (inv *Inventory) readYAML(root *yaml.Node) error {
 func (inv *Inventory) yamlGroup(name string, node *yaml.Node) error {
 	g := inv.group(name)
 	m := mapping(node)
-	for host, hv := range mapping(m["hosts"]) {
+	hosts, err := readInventorySection(name, "hosts", "host names", m["hosts"])
+	if err != nil {
+		return err
+	}
+	for host, hv := range hosts {
 		vars := map[string]string{}
 		for k, v := range mapping(hv) {
 			vars[k] = scalar(v)
@@ -342,16 +347,53 @@ func (inv *Inventory) yamlGroup(name string, node *yaml.Node) error {
 			return err
 		}
 	}
-	for k, v := range mapping(m["vars"]) {
+	groupVars, err := readInventorySection(name, "vars", "variable names", m["vars"])
+	if err != nil {
+		return err
+	}
+	for k, v := range groupVars {
 		g.vars[k] = scalar(v)
 	}
-	for child, cn := range mapping(m["children"]) {
+	children, err := readInventorySection(name, "children", "group names", m["children"])
+	if err != nil {
+		return err
+	}
+	for child, cn := range children {
 		g.children = append(g.children, child)
 		if err := inv.yamlGroup(child, cn); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func readInventorySection(group, key, entryNames string, node *yaml.Node) (map[string]*yaml.Node, error) {
+	if node == nil {
+		return nil, nil
+	}
+	kind := "an unsupported value"
+	switch node.Kind {
+	case yaml.MappingNode:
+		return mapping(node), nil
+	case yaml.SequenceNode:
+		kind = "a list"
+	case yaml.ScalarNode:
+		switch node.ShortTag() {
+		case "!!null":
+			return nil, nil
+		case "!!str":
+			if node.Value == "" {
+				return nil, nil
+			}
+			if key != "vars" {
+				return map[string]*yaml.Node{node.Value: nil}, nil
+			}
+		}
+		kind = "a scalar"
+	case yaml.AliasNode:
+		kind = "an alias"
+	}
+	return nil, fmt.Errorf("line %d: group %q: %s must be a mapping of %s, not %s", node.Line, group, key, entryNames, kind)
 }
 
 // members collects the hosts in a group and its children.
