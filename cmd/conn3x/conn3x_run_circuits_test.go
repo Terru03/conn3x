@@ -237,7 +237,12 @@ func TestRunAnsibleModuleHints(t *testing.T) {
 			t.Errorf("%q is a Conn3x module, so its hint would never show", name)
 		}
 	}
-	for _, want := range []string{"package", "service", "line", "file", "download", "archive", "windows_service", "windows_feature", "windows_reboot", "windows_file", "windows_powershell"} {
+	for _, want := range []string{
+		"package", "service", "line", "file", "download", "archive", "block", "iptables_rule", "repository",
+		"windows_service", "windows_feature", "windows_reboot", "windows_file", "windows_powershell",
+		"windows_update", "windows_registry_value", "windows_download", "windows_wait_for",
+		"windows_group", "windows_firewall_rule", "windows_package", "windows_scheduled_task",
+	} {
 		if _, ok := configs.Conn3xStepModules()[want]; !ok {
 			t.Errorf("a hint points at -m %s, which isn't a module", want)
 		}

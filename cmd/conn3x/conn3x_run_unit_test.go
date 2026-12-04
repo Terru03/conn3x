@@ -40,6 +40,13 @@ func TestRunRefusesBeforeAnyHost(t *testing.T) {
 		"host web1: ansible_port is \"22o2\", which isn't a port from 1 to 65535":      {inventory: badPort, port: 2222, args: "true", pattern: "all"},
 		"host web1: ansible_ssh_port is \"70000\", which isn't a port from 1 to 65535": {inventory: badAliasPort, args: "true", pattern: "all"},
 
+		"it's -m iptables_rule":                                           {inventory: inv, module: "iptables", pattern: "all"},
+		"it's -m block, with text in content":                             {inventory: inv, module: "blockinfile", pattern: "all"},
+		"it's -m repository, which takes the repository's signing key":    {inventory: inv, module: "apt_key", pattern: "all"},
+		"it's -m windows_registry_value, which sets one value under HKLM": {inventory: inv, module: "win_regedit", pattern: "all"},
+		"it's -m windows_update, with -m windows_reboot for any restart":  {inventory: inv, module: "win_updates", pattern: "all"},
+		"it's -m windows_scheduled_task for on-demand tasks, or a windows_scheduled_task step with a trigger block for schedules": {inventory: inv, module: "win_scheduled_task", pattern: "all"},
+
 		"did you mean \"web\"?":              {inventory: inv, args: "uptime", pattern: "wbe"},
 		"did you mean \"app01\"?":            {inventory: hostInv, args: "uptime", pattern: "app10"},
 		"-i or -circuits is required":        {args: "uptime", pattern: "all"},
