@@ -35,16 +35,24 @@ func factFilter(raw string) ([]string, error) {
 		return nil, nil
 	}
 	if words, err := shellwords.Parse(raw); err == nil {
-		for _, word := range words {
-			if strings.ContainsRune(word, '=') {
-				continue
+		firstBare := slices.IndexFunc(words, func(word string) bool { return !strings.ContainsRune(word, '=') })
+		if firstBare >= 0 {
+			var patterns []string
+			for _, word := range words {
+				name, value, named := strings.Cut(word, "=")
+				if !named {
+					patterns = append(patterns, word)
+				} else if name == "filter" {
+					patterns = append(patterns, value)
+				}
 			}
-			example := "filter=" + word
+			value := strings.Join(patterns, ",")
+			example := "filter=" + value
 			// Preserve one assignment through both layers of argument parsing.
 			if parts, err := shellwords.Parse(example); err != nil || len(parts) != 1 || parts[0] != example {
-				example = "filter=" + ssh.Quote(word)
+				example = "filter=" + ssh.Quote(value)
 			}
-			return nil, fmt.Errorf("-m facts takes its globs as filter=..., such as -a %s, not %q", ssh.Quote(example), word)
+			return nil, fmt.Errorf("-m facts takes its globs as filter=..., such as -a %s, not %q", ssh.Quote(example), words[firstBare])
 		}
 	}
 	params, err := taskParams(raw)

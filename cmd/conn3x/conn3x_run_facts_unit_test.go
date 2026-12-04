@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,24 +75,37 @@ func TestRunFactsRefuses(t *testing.T) {
 }
 
 func TestFactFilterQuotesMissingNameHint(t *testing.T) {
-	_, err := factFilter(`"os 'family"`)
-	if err == nil {
-		t.Fatal("expected a missing filter name error")
-	}
-	_, example, ok := strings.Cut(err.Error(), "such as -a ")
-	if !ok {
-		t.Fatalf("missing filter example in %q", err)
-	}
-	quoted, _, ok := strings.Cut(example, ", not ")
-	if !ok {
-		t.Fatalf("missing rejected glob in %q", err)
-	}
-	words, err := shellwords.Parse(quoted)
-	if err != nil || len(words) != 1 {
-		t.Fatalf("example %q parses as %q: %v", quoted, words, err)
-	}
-	globs, err := factFilter(words[0])
-	if err != nil || len(globs) != 1 || globs[0] != "os 'family" {
-		t.Fatalf("example %q produces %q: %v", words[0], globs, err)
+	for _, tc := range []struct {
+		args string
+		want []string
+	}{
+		{args: `"os 'family"`, want: []string{"os 'family"}},
+		{args: "os_* arch", want: []string{"os_*", "arch"}},
+		{args: "filter=os_* arch", want: []string{"os_*", "arch"}},
+		{args: "arch filter=os_*,memory_*", want: []string{"arch", "os_*", "memory_*"}},
+		{args: `filter=os_id "os 'family" arch`, want: []string{"os_id", "os 'family", "arch"}},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			_, err := factFilter(tc.args)
+			if err == nil {
+				t.Fatal("expected a missing filter name error")
+			}
+			_, example, ok := strings.Cut(err.Error(), "such as -a ")
+			if !ok {
+				t.Fatalf("missing filter example in %q", err)
+			}
+			quoted, _, ok := strings.Cut(example, ", not ")
+			if !ok {
+				t.Fatalf("missing rejected glob in %q", err)
+			}
+			words, err := shellwords.Parse(quoted)
+			if err != nil || len(words) != 1 {
+				t.Fatalf("example %q parses as %q: %v", quoted, words, err)
+			}
+			globs, err := factFilter(words[0])
+			if err != nil || !slices.Equal(globs, tc.want) {
+				t.Fatalf("example %q produces %q, want %q: %v", words[0], globs, tc.want, err)
+			}
+		})
 	}
 }
