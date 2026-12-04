@@ -63,7 +63,7 @@ Hosts come from an Ansible inventory in INI, YAML or JSON, with ansible_host, an
 
 Conn3x reports YAML syntax errors in extensionless inventories whose opening syntax identifies YAML.
 
--m facts reads each host's facts, the ones a conn3x_host data source reads, as ansible -m setup does, and prints them on one line per host; -a 'filter=os_*,arch' keeps the ones matching those globs. -a without -m runs a command through the host's shell. With -m, it's a module a step can use, and -a holds its arguments as NAME=VALUE, quoted as a shell would. -m file takes src=PATH too, a text file on this machine to send as the content, as Ansible's copy does. A module does what it does in a step: on a host that's already in line it changes nothing and says ok. -check stops before changing anything.
+-m facts reads each host's facts, the ones a conn3x_host data source reads, as ansible -m setup does, and prints them on one line per host; -a 'filter=os_*,arch' keeps the ones matching those globs. -a without -m runs a command through the host's shell. With -m, it's a module a step can use, and -a holds its arguments as NAME=VALUE, quoted as a shell would. -m file takes src=PATH too, a text file on this machine to send as the content, as Ansible's copy does. A module does what it does in a step: on a host that's already in line it changes nothing and says ok. -check stops before changing anything. When a module from a supported Ansible collection has a Conn3x equivalent, -m points you to it.
 
 -task runs a task file instead: named steps, in order, on each host, stopping a host at its first failure. -a then holds the task's params as NAME=VALUE.
 
@@ -279,9 +279,9 @@ func runRun(ctx context.Context, o runOptions, stdout, stderr io.Writer) int {
 			if hint, ok := ansibleModuleHints[module]; ok {
 				return fail("%q is Ansible's name; in conn3x run, %s", module, hint)
 			}
-			// ansible.builtin.apt and friends: answer with the short name, but
-			// don't run it, since the arguments differ (see ansibleModuleHints).
-			if short, ok := ansibleBuiltinName(module); ok {
+			// Suggest a Conn3x module for a full Ansible name. Its
+			// arguments may differ (see ansibleModuleHints).
+			if short, ok := ansibleShortName(module); ok {
 				if hint, ok := ansibleModuleHints[short]; ok {
 					return fail("%q is Ansible's name; in conn3x run, %s", module, hint)
 				}
@@ -1036,11 +1036,18 @@ func runnableModules() []string {
 	return append(names, "facts")
 }
 
-// ansibleBuiltinName returns the short module name of a full Ansible name in
-// the ansible.builtin or ansible.legacy collections, such as apt for
-// ansible.builtin.apt. Other collections are left alone.
-func ansibleBuiltinName(module string) (string, bool) {
-	for _, prefix := range []string{"ansible.builtin.", "ansible.legacy."} {
+// ansibleShortName returns the short name of a module in an Ansible
+// collection that conn3x run gives hints for.
+func ansibleShortName(module string) (string, bool) {
+	for _, prefix := range []string{
+		"ansible.builtin.",
+		"ansible.legacy.",
+		"ansible.posix.",
+		"ansible.windows.",
+		"community.general.",
+		"community.mysql.",
+		"community.windows.",
+	} {
 		if short, ok := strings.CutPrefix(module, prefix); ok && short != "" && !strings.Contains(short, ".") {
 			return short, true
 		}

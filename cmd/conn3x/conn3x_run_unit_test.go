@@ -59,7 +59,7 @@ func TestRunRefusesBeforeAnyHost(t *testing.T) {
 		"conn3x run, it's -m facts":          {inventory: inv, module: "ansible.legacy.setup", pattern: "all"},
 		"-m service, with its own arguments": {inventory: inv, module: "ansible.builtin.service", args: "name=nginx", pattern: "all"},
 		"-m command, with its own arguments": {inventory: inv, module: "ansible.builtin.command", args: "uptime", pattern: "all"},
-		"\"community.general.apt\" isn't":    {inventory: inv, module: "community.general.apt", args: "name=htop", pattern: "all"},
+		"\"example.thing.apt\" isn't":        {inventory: inv, module: "example.thing.apt", args: "name=htop", pattern: "all"},
 		"did you mean \"package\"":           {inventory: inv, module: "pacakge", args: "name=htop", pattern: "all"},
 		"only runs in a circuit":             {inventory: inv, module: "eos_vlan", args: "vlan_id=10", pattern: "all"},
 		"isn't a number from 1 to 65535":     {inventory: "web1:ssh,", args: "true", pattern: "all"},
@@ -69,6 +69,12 @@ func TestRunRefusesBeforeAnyHost(t *testing.T) {
 		"missing.ini":                        {inventory: filepath.Join(dir, "missing.ini"), args: "uptime", pattern: "all"},
 		"host web1: ansible_ssh_common_args": {inventory: badInv, args: "uptime", pattern: "all"},
 		"\"db\" matches no host":             {inventory: inv, args: "uptime", pattern: "db"},
+
+		"\"ansible.posix.sysctl\" is Ansible's name; in conn3x run, it's -m sysctl, with its own arguments":           {inventory: inv, module: "ansible.posix.sysctl", pattern: "all"},
+		"\"community.general.ufw\" is Ansible's name; in conn3x run, it's -m ufw, with its own arguments":             {inventory: inv, module: "community.general.ufw", pattern: "all"},
+		"\"community.general.apt\" is Ansible's name; in conn3x run, it's -m package":                                 {inventory: inv, module: "community.general.apt", pattern: "all"},
+		"\"ansible.windows.win_service\" is Ansible's name; in conn3x run, it's -m windows_service":                   {inventory: inv, module: "ansible.windows.win_service", pattern: "all"},
+		"\"community.mysql.mysql_user\" is Ansible's name; in conn3x run, it's -m mysql_user, with its own arguments": {inventory: inv, module: "community.mysql.mysql_user", pattern: "all"},
 
 		"service has no argument \"colour\"; it takes enabled, masked, name or state":      {inventory: inv, module: "service", args: "colour=red", pattern: "all"},
 		"-a: service has no argument \"only_if\"; it takes enabled, masked, name or state": {inventory: inv, module: "service", args: "only_if=true", pattern: "all"},
