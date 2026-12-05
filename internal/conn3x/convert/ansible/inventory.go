@@ -529,13 +529,18 @@ func (inv *Inventory) readINI(src string) error {
 		}
 		if header := iniSectionHeader.FindStringSubmatch(line); header != nil {
 			section, kind = header[1], header[2]
-			inv.group(section)
 			switch kind {
-			case "", "children":
+			case "", "hosts":
+				kind = ""
+				defined[section] = true
+			case "children":
 				defined[section] = true
 			case "vars":
 				refs = append(refs, groupRef{n, section, fmt.Sprintf("[%s:vars] is for group %q, which the file doesn't define", section, section)})
+			default:
+				return fmt.Errorf("line %d: [%s:%s] has unknown kind %q: a section is [name], [name:hosts], [name:vars] or [name:children]", n, section, kind, kind)
 			}
+			inv.group(section)
 			continue
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
@@ -584,8 +589,6 @@ func (inv *Inventory) readINI(src string) error {
 			if err := inv.addHost(section, fields[0], vars); err != nil {
 				return fmt.Errorf("line %d: %w", n, err)
 			}
-		default:
-			return fmt.Errorf("line %d: unknown section kind %q", n, kind)
 		}
 	}
 	if err := sc.Err(); err != nil {
