@@ -185,10 +185,10 @@ func TestRunPlanOnHosts(t *testing.T) {
 	}
 	write("ok.task.hcl", "task \"ok\" {\n  step \"s\" {\n    command { command = \"make-marker\" }\n  }\n}\n")
 	write("bad.task.hcl", "task \"bad\" {\n  step \"s\" {\n    command { command = \"fail\" }\n  }\n}\n")
-	plan := write("p.plan.hcl", "plan \"p\" {\n  run \"one\" {\n    task  = \"ok.task.hcl\"\n    hosts = \"web\"\n  }\n  run \"two\" {\n    task  = \"bad.task.hcl\"\n    hosts = \"web1\"\n  }\n  run \"three\" {\n    task  = \"ok.task.hcl\"\n    hosts = \"all\"\n  }\n}\n")
+	plan := write("p.plan.hcl", "plan \"p\" {\n  run \"one\" {\n    task  = \"ok.task.hcl\"\n    hosts = \"web[0:1]\"\n  }\n  run \"two\" {\n    task  = \"bad.task.hcl\"\n    hosts = \"web1\"\n  }\n  run \"three\" {\n    task  = \"ok.task.hcl\"\n    hosts = \"all\"\n  }\n}\n")
 	inv := brInventory(t, (&brMarker{}).answer, (&brMarker{}).answer)
 	code, out, errOut := brRun(runOptions{inventory: inv, plan: plan})
-	if code != 2 || !strings.Contains(out, "web2 | changed") || !strings.Contains(out, "== two: task bad, 1 host(s)\nweb1 | failed") || !strings.Contains(out, "== three: skipped, since two failed") {
+	if code != 2 || !strings.Contains(out, "== one: task ok, 2 host(s)") || !strings.Contains(out, "web2 | changed") || !strings.Contains(out, "== two: task bad, 1 host(s)\nweb1 | failed") || !strings.Contains(out, "== three: skipped, since two failed") {
 		t.Errorf("exit %d\nout\n%s\nerr\n%s", code, out, errOut)
 	}
 	code, out, errOut = brRun(runOptions{inventory: inv, plan: plan, json: true})

@@ -40,7 +40,7 @@ type term struct {
 }
 
 // subscript is Ansible's group[n], group[from:to], group[from:] or
-// group[:to], counted from 0 with to excluded, and negative from the end.
+// group[:to], counted from 0 with to included, and negative from the end.
 type subscript struct {
 	group                 string
 	from, to              int
@@ -94,6 +94,9 @@ func (s *subscript) pick(hosts []string) map[string]bool {
 	}
 	if s.hasTo {
 		to = at(s.to)
+		if s.to >= -n && to < n {
+			to++
+		}
 	}
 	for _, h := range hosts[from:max(from, to)] {
 		picked[h] = true
@@ -106,7 +109,7 @@ func (s *subscript) pick(hosts []string) map[string]bool {
 // expression after "~", or one host's exact name after "=", which matches
 // that host only: not a group, a glob or "all". A group with a subscript, such as webservers[0]
 // or webservers[1:3], picks hosts by position once Resolve knows the
-// group's order.
+// group's order. Both ends of a range are included.
 // "&" in front of a term narrows to the hosts it matches too, and "!"
 // leaves out the hosts it matches.
 func Parse(raw string) (*Pattern, error) {
