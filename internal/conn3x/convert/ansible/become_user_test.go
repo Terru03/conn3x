@@ -4,6 +4,7 @@
 package ansible
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -29,8 +30,9 @@ func TestConvertTaskBecomeUser(t *testing.T) {
 
 		{"no become anywhere", "", cmd + "      become_user: app\n", "", "only if become is on elsewhere"},
 		{"become differs from the play", "", cmd + "      become: true\n      become_user: app\n", "", "sets become differently from its play"},
-		{"a file step has no user", "  become: true\n", "    - file: {path: /srv/app, state: directory}\n      become_user: app\n", "", "only a command step can run as another user"},
-		{"known_hosts reads the play's user", "  become: true\n", "    - known_hosts: {name: gh.example, key: 'gh.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'}\n      become_user: app\n", "", "only a command step can run as another user"},
+		{"a file step has no user", "  become: true\n", "    - file: {path: /srv/app, state: directory}\n      become_user: app\n", "", "only command, pip and gem steps can run as another user"},
+		{"known_hosts reads the play's user", "  become: true\n", "    - known_hosts: {name: gh.example, key: 'gh.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'}\n      become_user: app\n", "", "only command, pip and gem steps can run as another user"},
+		{"git has no user", "  become: true\n", "    - git: {repo: 'https://example.com/app.git', dest: /srv/app}\n      become_user: app\n", "", "only command, pip and gem steps can run as another user"},
 		{"postgres steps can't run as another", "  become: true\n", "    - postgresql_db: {name: app}\n      become_user: dba\n", "", "always run psql as postgres"},
 	} {
 		res := convertString(t, "- hosts: all\n"+tc.play+"  tasks:\n"+tc.task)
@@ -47,6 +49,41 @@ func TestConvertTaskBecomeUser(t *testing.T) {
 		if res.Converted != 0 || len(res.Review) != 1 || !strings.Contains(res.Review[0].Reason, tc.reason) {
 			t.Errorf("%s: converted %d, review %+v, want %q", tc.name, res.Converted, res.Review, tc.reason)
 		}
+	}
+}
+
+func TestConvertPackageTaskBecomeUser(t *testing.T) {
+	for _, tc := range []struct {
+		name, play, module, task, user, reason string
+	}{
+		{"pip user-owned venv", "  become: true\n", "ansible.builtin.pip: {name: requests, virtualenv: /home/app/venv}", "      become_user: app\n", "app", ""},
+		{"gem user install", "  become: true\n", "community.general.gem: {name: rake, user_install: true}", "      become_user: app\n", "app", ""},
+		{"pip as root", "  become: true\n", "pip: {name: requests, virtualenv: /opt/app/venv}", "      become_user: root\n", "", ""},
+		{"gem as root", "  become: true\n", "gem: {name: rake}", "      become_user: root\n", "", ""},
+		{"gem with become off", "", "gem: {name: rake}", "      become: false\n      become_user: app\n", "", ""},
+		{"pip home venv as root", "  become: true\n", "pip: {name: requests, virtualenv: /home/app/venv}", "      become_user: root\n", "", "under a home directory"},
+		{"pip home venv with become off", "", "pip: {name: requests, virtualenv: /home/app/venv}", "      become: false\n      become_user: app\n", "", "under a home directory"},
+		{"gem system-wide", "  become: true\n", "gem: {name: rake, user_install: false}", "      become_user: app\n", "", "user only applies with user_install = true"},
+		{"gem with unknown become", "", "gem: {name: rake}", "      become_user: app\n", "", "only if become is on elsewhere"},
+		{"pip module argument", "", "pip: {name: requests, virtualenv: /opt/app/venv, become_user: app}", "", "", "set it on the task instead"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := convertString(t, "- hosts: all\n"+tc.play+"  tasks:\n    - "+tc.module+"\n"+tc.task)
+			if tc.reason != "" {
+				if res.Converted != 0 || len(res.Review) != 1 || !strings.Contains(res.Review[0].Reason, tc.reason) {
+					t.Fatalf("converted %d, review %+v, want %q", res.Converted, res.Review, tc.reason)
+				}
+				return
+			}
+			hcl := string(res.HCL)
+			user := regexp.MustCompile(`(?m)^\s*user\s*=\s*"([^"]+)"`).FindStringSubmatch(hcl)
+			if res.Converted != 1 || (tc.user == "" && user != nil) || (tc.user != "" && (user == nil || user[1] != tc.user)) {
+				t.Fatalf("converted %d, review %+v, want user %q:\n%s", res.Converted, res.Review, tc.user, hcl)
+			}
+			if strings.Contains(tc.module, "/home/app/venv") && !strings.Contains(hcl, `"/home/app/venv"`) {
+				t.Fatalf("converted venv path missing:\n%s", hcl)
+			}
+		})
 	}
 }
 

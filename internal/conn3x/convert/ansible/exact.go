@@ -513,12 +513,16 @@ func pipModule(in *input) ([]step, string) {
 		return nil, "sets editable, which a pip step doesn't have"
 	}
 	venv := in.text("virtualenv")
+	user := in.text("become_user")
+	if user == "root" || user == "0" {
+		user = ""
+	}
 	version := in.text("version")
 	st := in.state("present", "present", "installed", "latest", "absent")
 	if st == "installed" {
 		st = "present"
 	}
-	if strings.HasPrefix(venv, "/home/") || strings.HasPrefix(venv, "/root/") {
+	if strings.HasPrefix(venv, "/root/") || (strings.HasPrefix(venv, "/home/") && user == "") {
 		return nil, "uses a virtualenv under a home directory; Ansible may have built it as root there, and a pip step won't run as root in a directory a user controls. Set the step's user to the owner by hand"
 	}
 	names := in.list("name")
@@ -537,11 +541,14 @@ func pipModule(in *input) ([]step, string) {
 		if !hasPin {
 			pinned = version
 		}
-		d := pip.Desired{Name: name, Venv: venv, State: pip.State(st), Version: pinned}
+		d := pip.Desired{Name: name, Venv: venv, User: user, State: pip.State(st), Version: pinned}
 		if err := d.Validate(); err != nil {
 			return nil, "can't be a pip step: " + err.Error()
 		}
 		attrs := []attr{s("name", name), s("venv", venv)}
+		if d.User != "" {
+			attrs = append(attrs, s("user", d.User))
+		}
 		if pinned != "" {
 			attrs = append(attrs, s("version", pinned))
 		}
@@ -627,6 +634,10 @@ func gemModule(in *input) ([]step, string) {
 		}
 	}
 	d := gem.Desired{Name: in.text("name"), UserInstall: in.bool("user_install", true), Version: in.text("version")}
+	d.User = in.text("become_user")
+	if d.User == "root" || d.User == "0" {
+		d.User = ""
+	}
 	d.State = gem.State(in.state("present", "present", "latest", "absent"))
 	if in.problem != "" {
 		return nil, in.problem
@@ -640,6 +651,9 @@ func gemModule(in *input) ([]step, string) {
 	}
 	if d.UserInstall {
 		attrs = append(attrs, attr{key: "user_install", val: cty.True})
+	}
+	if d.User != "" {
+		attrs = append(attrs, s("user", d.User))
 	}
 	if d.State != gem.Present {
 		attrs = append(attrs, s("state", string(d.State)))
