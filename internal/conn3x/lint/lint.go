@@ -35,20 +35,21 @@ const (
 
 // Rule is one check.
 type Rule struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Severity Severity `json:"severity"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Severity    Severity `json:"severity"`
+	Description string   `json:"-"`
 }
 
 var (
-	DownloadChecksum = Rule{"C3X001", "download-checksum", Error}
-	ImageDigest      = Rule{"C3X002", "image-digest", Error}
-	ListenAll        = Rule{"C3X003", "listen-all", Error}
-	PrivilegedShell  = Rule{"C3X004", "privileged-shell", Error}
-	CommandGuard     = Rule{"C3X101", "command-guard", Warning}
-	ModuleConnection = Rule{"C3X102", "module-connection", Warning}
-	CommandSystemctl = Rule{"C3X103", "command-systemctl", Warning}
-	BadIgnore        = Rule{"C3X900", "ignore", Error}
+	DownloadChecksum = Rule{"C3X001", "download-checksum", Error, "a download step, or a windows_package with a url, without sha256"}
+	ImageDigest      = Rule{"C3X002", "image-digest", Error, "a container image with a tag and no digest"}
+	ListenAll        = Rule{"C3X003", "listen-all", Error, "a default or literal that listens on every address"}
+	PrivilegedShell  = Rule{"C3X004", "privileged-shell", Error, "shell that's wrong wherever it runs as root, such as curl | sh"}
+	CommandGuard     = Rule{"C3X101", "command-guard", Warning, "a command step with no creates, removes, unless or triggers"}
+	ModuleConnection = Rule{"C3X102", "module-connection", Warning, "a module you call that names its own hosts, or sets a host, key or password file in an ssh block"}
+	CommandSystemctl = Rule{"C3X103", "command-systemctl", Warning, "a command step that runs systemctl restart, reload, start, stop, daemon-reload or enable --now, which fails if systemd re-executes mid-apply; use service or service_action"}
+	BadIgnore        = Rule{"C3X900", "ignore", Error, "an ignore with no reason, or one that matches nothing"}
 )
 
 // Rules are every rule, by ID.

@@ -205,7 +205,8 @@ container, in about five.
   in the cloud and on your servers, and exits 2 when it finds some, so a scheduled job
   can alert on it.
 - **Checks your circuits and keeps a record.** `conn3x lint` flags what the circuit
-  grader marks down, such as a download without a checksum. `-report` on `apply` and
+  grader marks down, such as a download without a checksum. `conn3x lint -sarif > lint.sarif`
+  writes findings for code scanning and keeps the lint exit status. `-report` on `apply` and
   `drift` writes each run to a JSON file, and `conn3x mcp` lets an AI assistant look up
   modules and circuits without ever running a plan. In `conn3x test`, `idempotent = true`
   fails a run whose second plan isn't empty.
@@ -240,6 +241,22 @@ IIS servers. All 38 Windows modules, Active Directory and `windows_update` inclu
 are out of experimental. Arista EOS, Cisco IOS XE and IOS, Juniper Junos and VyOS devices are experimental.
 Windows at scale is the work now, then more network devices.
 See the [roadmap](ROADMAP.md).
+
+### Lint in GitHub Actions
+
+After checking out the repository and installing `conn3x`, run lint from the
+repository root. Give the job `security-events: write` permission and replace
+`<sha>` with the pinned SHA of the `github/codeql-action` release you use.
+
+```yaml
+- run: conn3x lint -sarif > lint.sarif
+- uses: github/codeql-action/upload-sarif@<sha>
+  if: ${{ !cancelled() }}
+  with:
+    sarif_file: lint.sarif
+```
+
+The upload still runs when lint finds errors, and the lint step keeps the job failed.
 
 ## Built on OpenTofu
 

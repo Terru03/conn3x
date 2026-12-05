@@ -7,7 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/opentofu/opentofu/internal/command"
 	"github.com/opentofu/opentofu/internal/conn3x/lint"
@@ -16,7 +20,7 @@ import (
 
 func lintCommand() command.Command {
 	var dirs []string
-	var asJSON bool
+	var asJSON, asSARIF bool
 	cmd := command.Command{
 		Name:  "lint",
 		Short: "Check circuits for what the circuit grader marks down",
@@ -25,15 +29,7 @@ func lintCommand() command.Command {
   main.circuit.hcl:12:7: C3X001 download-checksum: download step has no sha256, ...
 
 Rules:
-  C3X001 download-checksum  a download step, or a windows_package with a url, without sha256
-  C3X002 image-digest       a container image with a tag and no digest
-  C3X003 listen-all         a default or literal that listens on every address
-  C3X004 privileged-shell   shell that's wrong wherever it runs as root, such as curl | sh
-  C3X101 command-guard      a command step with no creates, removes, unless or triggers (a warning)
-  C3X102 module-connection  a module you call that names its own hosts, or sets a host, key or password file in an ssh block (a warning)
-  C3X103 command-systemctl  a command step that runs systemctl restart, reload, start, stop, daemon-reload or enable --now, which fails if systemd re-executes mid-apply; use service or service_action (a warning)
-  C3X900 ignore             an ignore with no reason, or one that matches nothing
-
+` + lintRuleHelp() + `
 C3X001 to C3X004 are the circuit grader's checks of a circuit's own code, with the same patterns, so a circuit that lints clean passes them.
 
 A circuit you add with a module block is code you run: its ssh block and its data sources connect when you plan. C3X102 reads the modules your configuration calls, the ones conn3x init fetched included, and reports connection settings they give themselves instead of taking from you. Read a shared circuit before you use it, and pin its ref to a commit, since a tag can be moved.
@@ -47,33 +43,68 @@ Exits 1 when any finding is an error, and 0 otherwise.`,
 	}
 	cmd.CommandLine.VariadicArg(&dirs, "DIR")
 	cmd.CommandLine.BoolVar(&asJSON, "json", false, "Print the findings as a JSON array.")
-	cmd.UsageOverride.Usage = "conn3x [global options] lint [-json] [DIR ...]"
+	cmd.CommandLine.BoolVar(&asSARIF, "sarif", false, "Print the findings as a SARIF 2.1.0 log.")
+	cmd.UsageOverride.Usage = "conn3x [global options] lint [-json | -sarif] [DIR ...]"
 	cmd.Run = func(command.Meta) int {
-		return runLint(dirs, asJSON, stdout, os.Stderr)
+		return runLint(dirs, asJSON, asSARIF, stdout, os.Stderr)
 	}
 	return cmd
 }
 
-func runLint(dirs []string, asJSON bool, stdout, stderr io.Writer) int {
+func lintRuleHelp() string {
+	var help strings.Builder
+	for _, id := range slices.Sorted(maps.Keys(lint.Rules)) {
+		rule := lint.Rules[id]
+		suffix := ""
+		if rule.Severity == lint.Warning {
+			suffix = " (a warning)"
+		}
+		fmt.Fprintf(&help, "  %s %-18s %s%s\n", id, rule.Name, rule.Description, suffix)
+	}
+	return help.String()
+}
+
+func runLint(dirs []string, asJSON, asSARIF bool, stdout, stderr io.Writer) int {
+	if asJSON && asSARIF {
+		fmt.Fprintln(stderr, "Error: -json and -sarif cannot be used together")
+		return 1
+	}
 	if len(dirs) == 0 {
 		dirs = []string{"."}
 	}
-	var all []lint.Finding
+	all := []lint.Finding{}
+	var runs []sarifRun
 	for _, d := range dirs {
+		if asSARIF {
+			abs, err := filepath.Abs(d)
+			if err != nil {
+				fmt.Fprintf(stderr, "Error: %s\n", termsafe.Escape(err.Error()))
+				return 1
+			}
+			d = abs
+		}
 		found, err := lint.Dir(d)
 		if err != nil {
 			fmt.Fprintf(stderr, "Error: %s\n", termsafe.Escape(err.Error()))
 			return 1
 		}
 		all = append(all, found...)
+		if asSARIF {
+			runs = append(runs, newSARIFRun(d, found))
+		}
 	}
-	if asJSON {
-		if all == nil {
-			all = []lint.Finding{}
+	if asJSON || asSARIF {
+		var report any = all
+		if asSARIF {
+			report = sarifLog{
+				Schema:  "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+				Version: "2.1.0",
+				Runs:    runs,
+			}
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(all); err != nil {
+		if err := enc.Encode(report); err != nil {
 			fmt.Fprintf(stderr, "Error: %s\n", err)
 			return 1
 		}
