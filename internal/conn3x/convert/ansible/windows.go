@@ -6,6 +6,7 @@ package ansible
 import (
 	"cmp"
 	"fmt"
+	"net"
 	"path"
 	"regexp"
 	"slices"
@@ -557,6 +558,96 @@ func winLineinfileModule(in *input) ([]step, string) {
 	steps[0].module = "windows_line"
 	steps[0].notes = append(steps[0].notes, "Ansible's newline rewrote every line ending in the file to \\r\\n; windows_line keeps the endings the file has, and writes \\r\\n only in a file it creates.")
 	return steps, ""
+}
+
+// winHostsPath is the hosts file win_hosts edits.
+const winHostsPath = `C:\Windows\System32\drivers\etc\hosts`
+
+// winHostsModule converts ansible.windows.win_hosts, which keeps entries in
+// the hosts file, as one windows_line step on that file. Ansible keys an
+// entry by address family and canonical name, so the step's regexp matches
+// those and an old entry for the name is replaced where it stands. action
+// add and remove depend on what is already on the line, so they stay a TODO.
+func winHostsModule(in *input) ([]step, string) {
+	absent := in.state("present", "present", "absent") == "absent"
+	ip, name := in.str("ip_address"), in.str("canonical_name")
+	action := in.str("action")
+	if in.problem != "" {
+		return nil, in.problem
+	}
+	switch action {
+	case "", "set":
+	case "add", "remove":
+		return nil, "sets action " + action + ", which depends on what is already on the line; windows_line keeps one line"
+	default:
+		return nil, fmt.Sprintf("action %q has no Conn3x equivalent", action)
+	}
+	if ip != "" && net.ParseIP(ip) == nil {
+		return nil, fmt.Sprintf("has ip_address %q, which isn't an IP address, so Ansible fails it", ip)
+	}
+	// The line is split on whitespace, so a name with any, or a # that starts
+	// a comment, would be read back as something else.
+	if strings.ContainsAny(name, " \t\r\n#\x00") || strings.Contains(name, "${") || strings.Contains(name, "{{") {
+		return nil, "has a canonical_name that is not one name, or is still a template"
+	}
+	if absent {
+		if ip == "" && name == "" {
+			return nil, "removes an entry without an ip_address or a canonical_name, which empties the hosts file; write the file with a windows_copy step"
+		}
+		return one("windows_line", []attr{
+			s("path", winHostsPath), s("regexp", winHostsAbsentRegexp(ip, name)), s("state", "absent"),
+		})
+	}
+	switch {
+	case ip == "":
+		return nil, "has no ip_address"
+	case name == "":
+		return nil, "has no canonical_name"
+	}
+	fields := []string{ip, name}
+	for _, a := range in.list("aliases") {
+		if strings.ContainsAny(a, " \t\r\n#\x00") || strings.Contains(a, "${") || strings.Contains(a, "{{") {
+			return nil, fmt.Sprintf("has the alias %q, which is not one name, or is still a template", a)
+		}
+		fields = append(fields, a)
+	}
+	if in.problem != "" {
+		return nil, in.problem
+	}
+	note := "Ansible also takes the name and the aliases off any other line that carries them as aliases; this step takes the name off no line but the entry's own."
+	return one("windows_line", []attr{
+		s("path", winHostsPath), s("line", strings.Join(fields, " ")), s("regexp", winHostsPresentRegexp(ip, name)),
+	}, note)
+}
+
+// winHostsAddress matches an address of the same family as ip: four dotted
+// numbers for IPv4, or anything with a colon in it for IPv6.
+func winHostsAddress(ip string) string {
+	if strings.Contains(ip, ":") {
+		return `[0-9a-f:.]*:[0-9a-f:.]*`
+	}
+	return `[0-9]{1,3}(?:\.[0-9]{1,3}){3}`
+}
+
+// winHostsPresentRegexp matches a hosts line whose first field is an address
+// of ip's family and whose second is name, in any case. Ansible compares
+// with -eq, which ignores case.
+func winHostsPresentRegexp(ip, name string) string {
+	return `(?i)^\s*` + winHostsAddress(ip) + `\s+` + regexp.QuoteMeta(name) + `(\s|$)`
+}
+
+// winHostsAbsentRegexp matches the lines state: absent removes: those with
+// ip and name, or whichever of them is set. A first field can't start with #,
+// so a commented-out entry stays.
+func winHostsAbsentRegexp(ip, name string) string {
+	addr := `[^\s#]\S*`
+	if ip != "" {
+		addr = regexp.QuoteMeta(ip)
+	}
+	if name == "" {
+		return `(?i)^\s*` + addr + `(\s|$)`
+	}
+	return `(?i)^\s*` + addr + `\s+` + regexp.QuoteMeta(name) + `(\s|$)`
 }
 
 func winUserModule(in *input) ([]step, string) {
