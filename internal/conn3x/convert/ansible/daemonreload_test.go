@@ -34,3 +34,27 @@ func TestDaemonReloadHandler(t *testing.T) {
 		t.Errorf("want notify on restart_app only:\n%s", hcl)
 	}
 }
+
+func TestServiceStateReview(t *testing.T) {
+	res := convertString(t, `- hosts: web
+  vars:
+    reload_state: reloaded
+  tasks:
+    - ansible.builtin.service: {name: nginx, state: restarted}
+    - ansible.builtin.systemd_service: {name: nginx, state: "{{ reload_state }}"}
+    - service: {name: nginx, state: other}
+    - service: {name: nginx, state: started}
+`)
+	if res.Converted != 1 || len(res.Review) != 3 {
+		t.Fatalf("converted %d, review %+v", res.Converted, res.Review)
+	}
+	for i, state := range []string{"restarted", "reloaded"} {
+		why := res.Review[i].Reason
+		if !strings.Contains(why, state) || !strings.Contains(why, "handler") || !strings.Contains(why, "service_action") {
+			t.Errorf("%s review lacks restart guidance: %q", state, why)
+		}
+	}
+	if why := res.Review[2].Reason; why != `state "other" has no Conn3x equivalent here` {
+		t.Errorf("unexpected review for another state: %q", why)
+	}
+}

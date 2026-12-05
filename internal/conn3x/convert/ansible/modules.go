@@ -2055,7 +2055,10 @@ func serviceModule(in *input) ([]step, string) {
 	if v := in.stateDefault("started", "stopped"); v != "" {
 		attrs = append(attrs, attr{key: "state", raw: "var." + v})
 	} else if in.has("state") {
-		st := in.state("", "started", "stopped")
+		st := in.state("", "started", "stopped", "restarted", "reloaded")
+		if in.problem == "" && (st == "restarted" || st == "reloaded") {
+			return nil, fmt.Sprintf("state %q acts on every play run. Use a handler notified by the step that changes the configuration, or a service_action step that watches for the change", st)
+		}
 		attrs = append(attrs, s("state", st))
 	}
 	if v, d := in.defaultArg("enabled"); d != nil && d.boolean {
