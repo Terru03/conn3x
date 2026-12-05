@@ -11,6 +11,29 @@ import (
 	"testing"
 )
 
+func TestConvertWarnsAboutUnknownInventoryKey(t *testing.T) {
+	dir := t.TempDir()
+	playbook := filepath.Join(dir, "site.yml")
+	inventory := filepath.Join(dir, "hosts.yml")
+	if err := os.WriteFile(playbook, []byte("- hosts: web\n  tasks:\n    - ping:\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(inventory, []byte("web:\n  host:\n    skipped: {}\n  hosts:\n    web1: {ansible_host: 192.0.2.1}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := runConvert(playbook, inventory, "", false, &out, &errOut); code != 0 {
+		t.Fatalf("exited %d: %s", code, errOut.String())
+	}
+	want := "Warning: " + inventory + `: group "web" has key "host", which was skipped: a group takes hosts, vars and children; did you mean "hosts"?` + "\n"
+	if !strings.Contains(errOut.String(), want) {
+		t.Errorf("missing warning %q in %q", want, errOut.String())
+	}
+	if got := out.String(); !strings.Contains(got, `web1 = "192.0.2.1"`) || strings.Contains(got, "Warning:") {
+		t.Errorf("expected circuit output with the valid host: %s", got)
+	}
+}
+
 func TestConvertRoleWritesANewDirectory(t *testing.T) {
 	role := "../../internal/conn3x/convert/ansible/testdata/role/app"
 	out := filepath.Join(t.TempDir(), "circuit-app")
