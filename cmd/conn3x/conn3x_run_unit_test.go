@@ -89,8 +89,8 @@ func TestRunRefusesBeforeAnyHost(t *testing.T) {
 		"-a: service has no argument \"only_if\"; it takes enabled, masked, name or state": {inventory: inv, module: "service", args: "only_if=true", pattern: "all"},
 		"-a: service has no argument \"onlyif\"; it takes enabled, masked, name or state":  {inventory: inv, module: "service", args: "onlyif=true", pattern: "all"},
 		"task t has no param \"zzz\"; it takes v":                                          {inventory: inv, task: task, args: "zzz=1", pattern: "all"},
-		"task noop takes no params":                                                        {inventory: inv, task: noParams, args: "zzz=1", pattern: "all"},
-		"plan p has no param \"zzz\"; it takes v":                                          {inventory: inv, plan: plan, args: "zzz=1", pattern: "all"},
+		"task noop takes no params":               {inventory: inv, task: noParams, args: "zzz=1", pattern: "all"},
+		"plan p has no param \"zzz\"; it takes v": {inventory: inv, plan: plan, args: "zzz=1", pattern: "all"},
 	} {
 		var out, errOut bytes.Buffer
 		if code := runRun(context.Background(), o, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), want) {
@@ -260,6 +260,14 @@ func TestRunFlagHint(t *testing.T) {
 		"ask-become-pass":  "conn3x run has no --ask-become-pass: it reads sudo's password from a file, with -become-password-file.",
 		"l":                "conn3x run has no -l: narrow the pattern itself, such as 'web:&eu'.",
 		"limit":            "conn3x run has no --limit: narrow the pattern itself, such as 'web:&eu'.",
+		"o":                "conn3x run has no -o: -json prints one JSON object per host, each on one line.",
+		"one-line":         "conn3x run has no --one-line: -json prints one JSON object per host, each on one line.",
+		"t":                "conn3x run has no -t: use -json and redirect output to a file to keep it.",
+		"tree":             "conn3x run has no --tree: use -json and redirect output to a file to keep it.",
+		"B":                "conn3x run has no -B: it waits for every host. Use -task-timeout to limit how long a task runs on each host.",
+		"background":       "conn3x run has no --background: it waits for every host. Use -task-timeout to limit how long a task runs on each host.",
+		"P":                "conn3x run has no -P: it waits for every host. Use -task-timeout to limit how long a task runs on each host.",
+		"poll":             "conn3x run has no --poll: it waits for every host. Use -task-timeout to limit how long a task runs on each host.",
 		"z":                "",
 	} {
 		if got := runFlagHint(name); got != want {
