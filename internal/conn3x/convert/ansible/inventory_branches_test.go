@@ -23,7 +23,8 @@ func TestReadInventoryRefuses(t *testing.T) {
 		"bport.ini":     {"[web]\n[2001:db8::1]:\n", `line 2: invalid host pattern "[2001:db8::1]:" supplied, ending in ':' is not allowed`},
 		"nul.ini":       {"web1\x00\n", "has a NUL byte"},
 		"vars.ini":      {"[web:vars]\nnovalue\n", "line 2: expected key=value"},
-		"kind.ini":      {"[web:other]\nx\n", `line 2: unknown section kind "other"`},
+		"kind.ini":      {"[web:other]\nx\n", `line 1: [web:other] has unknown kind "other"`},
+		"kindempty.ini": {"[web:host]\n[db]\ndb1\n", `line 1: [web:host] has unknown kind`},
 		"quote.ini":     {"web1 a='open\n", "line 1:"},
 		"nokv.ini":      {"[web]\nweb1 ansible_user ops\n", `line 2: "ansible_user" isn't key=value`},
 		"range.ini":     {"web[1:x]\n", `line 1: host pattern "web[1:x]"`},
@@ -47,6 +48,26 @@ func TestReadInventoryRefuses(t *testing.T) {
 		if _, err := ReadInventory(p); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
+	}
+}
+
+// [name:hosts] is the same section as [name], as Ansible reads it.
+func TestReadInventoryHostsKind(t *testing.T) {
+	for name, src := range map[string]string{
+		"plain":      "[web]\nweb1\n",
+		"hosts kind": "[web:hosts]\nweb1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "hosts.ini")
+			writeFile(t, p, src)
+			inv, err := ReadInventory(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := inv.Group("web").Names(); !slices.Equal(got, []string{"web1"}) {
+				t.Errorf("web = %v, want web1", got)
+			}
+		})
 	}
 }
 
