@@ -19,6 +19,8 @@ func TestReadInventoryRefuses(t *testing.T) {
 		"ipv6.ini":      {"[web]\n2001:db8::\n", `line 2: invalid host pattern "2001:db8::" supplied, ending in ':' is not allowed`},
 		"port":          {"[web]\nweb1:\n", `line 2: invalid host pattern "web1:" supplied, ending in ':' is not allowed`},
 		"port.ini":      {"[web]\nweb1:\n", `line 2: invalid host pattern "web1:" supplied, ending in ':' is not allowed`},
+		"dashes.ini":    {"---\nweb1\n", `line 1: invalid host pattern "---" supplied: --- usually marks a YAML inventory`},
+		"dashes":        {"# inventory\n---\nweb1\n", `line 2: invalid host pattern "---" supplied: --- usually marks a YAML inventory`},
 		"rport.ini":     {"web[01:03]:\n", `line 1: invalid host pattern "web[01:03]:" supplied, ending in ':' is not allowed`},
 		"bport.ini":     {"[web]\n[2001:db8::1]:\n", `line 2: invalid host pattern "[2001:db8::1]:" supplied, ending in ':' is not allowed`},
 		"nul.ini":       {"web1\x00\n", "has a NUL byte"},
