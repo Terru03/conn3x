@@ -518,7 +518,7 @@ func pipModule(in *input) ([]step, string) {
 	if st == "installed" {
 		st = "present"
 	}
-	if strings.HasPrefix(venv, "/home/") || strings.HasPrefix(venv, "/root/") {
+	if (strings.HasPrefix(venv, "/home/") || strings.HasPrefix(venv, "/root/")) && !in.has("become_user") {
 		return nil, "uses a virtualenv under a home directory; Ansible may have built it as root there, and a pip step won't run as root in a directory a user controls. Set the step's user to the owner by hand"
 	}
 	names := in.list("name")
@@ -542,6 +542,7 @@ func pipModule(in *input) ([]step, string) {
 			return nil, "can't be a pip step: " + err.Error()
 		}
 		attrs := []attr{s("name", name), s("venv", venv)}
+		attrs = in.optional(attrs, "user", "become_user")
 		if pinned != "" {
 			attrs = append(attrs, s("version", pinned))
 		}
@@ -627,6 +628,9 @@ func gemModule(in *input) ([]step, string) {
 		}
 	}
 	d := gem.Desired{Name: in.text("name"), UserInstall: in.bool("user_install", true), Version: in.text("version")}
+	if in.has("become_user") {
+		d.User = in.str("become_user")
+	}
 	d.State = gem.State(in.state("present", "present", "latest", "absent"))
 	if in.problem != "" {
 		return nil, in.problem
@@ -635,6 +639,9 @@ func gemModule(in *input) ([]step, string) {
 		return nil, "can't be a gem step: " + err.Error()
 	}
 	attrs := []attr{s("name", d.Name)}
+	if in.has("become_user") {
+		attrs = append(attrs, s("user", d.User))
+	}
 	if d.Version != "" {
 		attrs = append(attrs, s("version", d.Version))
 	}

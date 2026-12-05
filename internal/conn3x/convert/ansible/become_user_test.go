@@ -28,9 +28,11 @@ func TestConvertTaskBecomeUser(t *testing.T) {
 		{"postgres steps run as postgres", "  become: true\n", "    - postgresql_db: {name: shop}\n      become_user: postgres\n", `name = "shop"`, ""},
 
 		{"no become anywhere", "", cmd + "      become_user: app\n", "", "only if become is on elsewhere"},
+		{"pip with become from elsewhere", "", "    - pip: {name: six, virtualenv: /opt/v}\n      become_user: app\n", "", "only if become is on elsewhere"},
+		{"gem with become from elsewhere", "", "    - gem: {name: rake}\n      become_user: app\n", "", "only if become is on elsewhere"},
 		{"become differs from the play", "", cmd + "      become: true\n      become_user: app\n", "", "sets become differently from its play"},
-		{"a file step has no user", "  become: true\n", "    - file: {path: /srv/app, state: directory}\n      become_user: app\n", "", "only a command step can run as another user"},
-		{"known_hosts reads the play's user", "  become: true\n", "    - known_hosts: {name: gh.example, key: 'gh.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'}\n      become_user: app\n", "", "only a command step can run as another user"},
+		{"a file step has no user", "  become: true\n", "    - file: {path: /srv/app, state: directory}\n      become_user: app\n", "", "only command, pip and gem steps can run as another user"},
+		{"known_hosts reads the play's user", "  become: true\n", "    - known_hosts: {name: gh.example, key: 'gh.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'}\n      become_user: app\n", "", "only command, pip and gem steps can run as another user"},
 		{"postgres steps can't run as another", "  become: true\n", "    - postgresql_db: {name: app}\n      become_user: dba\n", "", "always run psql as postgres"},
 	} {
 		res := convertString(t, "- hosts: all\n"+tc.play+"  tasks:\n"+tc.task)
@@ -47,6 +49,70 @@ func TestConvertTaskBecomeUser(t *testing.T) {
 		if res.Converted != 0 || len(res.Review) != 1 || !strings.Contains(res.Review[0].Reason, tc.reason) {
 			t.Errorf("%s: converted %d, review %+v, want %q", tc.name, res.Converted, res.Review, tc.reason)
 		}
+	}
+}
+
+func TestConvertPipAndGemTaskBecomeUser(t *testing.T) {
+	res := convertString(t, `- hosts: web
+  become: true
+  tasks:
+    - name: venv pkg
+      ansible.builtin.pip: {name: requests, virtualenv: /home/app/venv}
+      become_user: app
+    - name: user gem
+      community.general.gem: {name: rake, user_install: true}
+      become_user: app
+`)
+	if res.Converted != 2 || len(res.Review) != 0 {
+		t.Fatalf("converted %d, review %+v:\n%s", res.Converted, res.Review, res.HCL)
+	}
+	hcl := strings.Join(strings.Fields(string(res.HCL)), " ")
+	for _, want := range []string{
+		`name = "requests"`, `venv = "/home/app/venv"`, `user = "app"`,
+		`name = "rake"`, `user_install = true`,
+	} {
+		if !strings.Contains(hcl, want) {
+			t.Errorf("output lacks %q:\n%s", want, res.HCL)
+		}
+	}
+	if strings.Count(hcl, `user = "app"`) != 2 {
+		t.Errorf("both package steps should run as app:\n%s", res.HCL)
+	}
+}
+
+func TestGemBecomeUserRequiresUserInstall(t *testing.T) {
+	res := convertString(t, "- hosts: web\n  become: true\n  tasks:\n    - gem: {name: rake, user_install: false}\n      become_user: app\n")
+	const want = "can't be a gem step: user only applies with user_install = true; a system-wide install runs as the connecting user"
+	if res.Converted != 0 || len(res.Review) != 1 || res.Review[0].Reason != want {
+		t.Fatalf("converted %d, review %+v, want %q", res.Converted, res.Review, want)
+	}
+}
+
+func TestConvertPipAndGemBecomeUserRootOrOff(t *testing.T) {
+	for _, tc := range []struct {
+		name, play, become, user, task string
+	}{
+		{"pip as root", "  become: true\n", "true", "root", "pip: {name: six, virtualenv: /opt/v}"},
+		{"gem as root", "  become: true\n", "true", "root", "gem: {name: rake}"},
+		{"pip with become off", "", "false", "app", "pip: {name: six, virtualenv: /opt/v}"},
+		{"gem with become off", "", "false", "app", "gem: {name: rake}"},
+	} {
+		res := convertString(t, "- hosts: web\n"+tc.play+"  tasks:\n    - "+tc.task+"\n      become: "+tc.become+"\n      become_user: "+tc.user+"\n")
+		hcl := strings.Join(strings.Fields(string(res.HCL)), " ")
+		if res.Converted != 1 || len(res.Review) != 0 {
+			t.Errorf("%s: converted %d, review %+v:\n%s", tc.name, res.Converted, res.Review, hcl)
+			continue
+		}
+		if strings.Contains(hcl, `user = "app"`) || strings.Contains(hcl, `user = "root"`) {
+			t.Errorf("%s: set a user:\n%s", tc.name, hcl)
+		}
+	}
+}
+
+func TestOtherTaskBecomeUserReasonNamesSupportedSteps(t *testing.T) {
+	res := convertString(t, "- hosts: web\n  become: true\n  tasks:\n    - git: {repo: https://example.com/repo.git}\n      become_user: app\n")
+	if res.Converted != 0 || len(res.Review) != 1 || !strings.Contains(res.Review[0].Reason, "only command, pip and gem steps can run as another user") {
+		t.Fatalf("converted %d, review %+v", res.Converted, res.Review)
 	}
 }
 
