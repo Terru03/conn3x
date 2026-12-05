@@ -279,14 +279,13 @@ func runRun(ctx context.Context, o runOptions, stdout, stderr io.Writer) int {
 			if hint, ok := ansibleModuleHints[module]; ok {
 				return fail("%q is Ansible's name; in conn3x run, %s", module, hint)
 			}
-			// Suggest a Conn3x module for a full Ansible name. Its
-			// arguments may differ (see ansibleModuleHints).
+			// Suggest from the short name. The collection may not have that module.
 			if short, ok := ansibleShortName(module); ok {
 				if hint, ok := ansibleModuleHints[short]; ok {
-					return fail("%q is Ansible's name; in conn3x run, %s", module, hint)
+					return fail("%q isn't a module conn3x run can run; %s", module, hint)
 				}
 				if slices.Contains(runnableModules(), short) {
-					return fail("%q is Ansible's name; in conn3x run, it's -m %s, with its own arguments", module, short)
+					return fail("%q isn't a module conn3x run can run; it's -m %s, with its own arguments", module, short)
 				}
 			}
 			if suggestion := didyoumean.NameSuggestion(module, runnableModules()); suggestion != "" {
