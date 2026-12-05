@@ -6,6 +6,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -115,6 +116,49 @@ func TestIOSInterfaceValidate(t *testing.T) {
 	ok := map[string]cty.Value{"name": cty.StringVal("GigabitEthernet1/0/1"), "mode": cty.StringVal("trunk"), "allowed_vlans": cty.ListVal([]cty.Value{cty.NumberIntVal(10), cty.NumberIntVal(20)})}
 	if diags := r.validate(objFor(r.schema(), ok)); diags.HasErrors() {
 		t.Error(diags.Err())
+	}
+}
+
+func TestIOSInterfaceEncapsulation(t *testing.T) {
+	r := resourceTypes["conn3x_ios_interface"]
+	if attr := r.schema().Block.Attributes["encapsulation"]; attr == nil || !attr.Optional {
+		t.Fatal("ios_interface needs optional encapsulation")
+	}
+	cfg := objFor(r.schema(), map[string]cty.Value{
+		"name":          cty.StringVal("GigabitEthernet1/0/1"),
+		"mode":          cty.StringVal("trunk"),
+		"encapsulation": cty.StringVal("dot1q"),
+	})
+	if diags := r.validate(cfg); diags.HasErrors() {
+		t.Fatal(diags.Err())
+	}
+	got := strings.Join(iosInterfaceFrom(cfg).Commands("interface GigabitEthernet1/0/1\n"), "\n")
+	if !strings.Contains(got, " switchport trunk encapsulation dot1q\n switchport mode trunk") {
+		t.Errorf("encapsulation must precede mode, got %q", got)
+	}
+	running := got + "\n"
+	if !iosInterfaceFrom(cfg).InSync(running) {
+		t.Error("did not read configured encapsulation")
+	}
+	wantRemoval := []string{"interface GigabitEthernet1/0/1", " no switchport mode", " no switchport trunk encapsulation"}
+	if gotRemoval := iosInterfaceFrom(cfg).RemoveCommands(running); !slices.Equal(gotRemoval, wantRemoval) {
+		t.Errorf("removal = %q, want %q", gotRemoval, wantRemoval)
+	}
+	defaults := objFor(r.schema(), map[string]cty.Value{
+		"name": cty.StringVal("GigabitEthernet1/0/1"),
+		"mode": cty.StringVal("trunk"),
+	})
+	if commands := iosInterfaceFrom(defaults).Commands(""); slices.Contains(commands, " switchport trunk encapsulation dot1q") {
+		t.Errorf("commands with unset encapsulation = %q", commands)
+	}
+	for _, invalid := range []map[string]cty.Value{
+		{"name": cty.StringVal("Vlan20"), "encapsulation": cty.StringVal("dot1q")},
+		{"name": cty.StringVal("GigabitEthernet1"), "encapsulation": cty.StringVal("isl")},
+		{"name": cty.StringVal("GigabitEthernet1"), "mode": cty.StringVal("access"), "encapsulation": cty.StringVal("dot1q")},
+	} {
+		if diags := r.validate(objFor(r.schema(), invalid)); !diags.HasErrors() {
+			t.Errorf("accepted invalid encapsulation config %v", invalid)
+		}
 	}
 }
 

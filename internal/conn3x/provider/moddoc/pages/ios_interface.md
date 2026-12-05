@@ -30,9 +30,11 @@ step "desk" {
 <!-- reference -->
 ## How it works
 
-**Names.** Write the interface the way `show running-config` prints it, in full: `GigabitEthernet1/0/1`, not `Gi1/0/1`, and `Port-channel10` with a lowercase c. `mode`, `access_vlan` and `allowed_vlans` are for Ethernet ports and port channels; a `Vlan` or `Loopback` interface has no switchport.
+**Names.** Write the interface the way `show running-config` prints it, in full: `GigabitEthernet1/0/1`, not `Gi1/0/1`, and `Port-channel10` with a lowercase c. `mode`, `encapsulation`, `access_vlan` and `allowed_vlans` are for Ethernet ports and port channels; a `Vlan` or `Loopback` interface has no switchport.
 
-**Trunks.** `allowed_vlans` is compared as a set. IOS prints a long list over several lines, the later ones starting `switchport trunk allowed vlan add`, and Conn3x reads them all, so `[30, 10, 20]` and a list IOS wrapped both read as in sync. A list that fits one command replaces the old one at once. A longer one goes as `switchport trunk allowed vlan add` lines for the VLANs that are missing, then `remove` lines for the ones that are going, at most 200 characters of VLANs each. IOS applies each line as it arrives, so a VLAN in both the old and the new list, the management VLAN included, never leaves the trunk while the change goes in. Some Catalyst images need `switchport trunk encapsulation dot1q` before a port can be a trunk; set that line with [`ios_config`](/modules/ios_config).
+**Trunks.** `allowed_vlans` is compared as a set. IOS prints a long list over several lines, the later ones starting `switchport trunk allowed vlan add`, and Conn3x reads them all, so `[30, 10, 20]` and a list IOS wrapped both read as in sync. A list that fits one command replaces the old one at once. A longer one goes as `switchport trunk allowed vlan add` lines for the VLANs that are missing, then `remove` lines for the ones that are going, at most 200 characters of VLANs each. IOS applies each line as it arrives, so a VLAN in both the old and the new list, the management VLAN included, never leaves the trunk while the change goes in.
+
+Set `encapsulation = "dot1q"` on switches that require explicit trunk encapsulation. Conn3x sets the encapsulation before setting `mode = "trunk"`. Leave `encapsulation` unset for switches with fixed 802.1Q encapsulation, such as Catalyst 9000.
 
 **The guard.** Shutting down the interface whose `ip address` is the one Conn3x connects to is refused before anything is sent. The revert timer would bring it back, but only after the full wait.
 

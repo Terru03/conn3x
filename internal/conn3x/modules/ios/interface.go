@@ -16,13 +16,14 @@ import (
 // left unset is left alone, and every other line under the interface, such
 // as its IP address, is never touched.
 type Interface struct {
-	Name         string
-	Description  *string
-	Enabled      *bool
-	Mode         string // "access", "trunk" or "" to leave
-	AccessVLAN   int    // 0 to leave
-	AllowedVLANs []int  // nil to leave
-	MTU          int    // 0 to leave
+	Name          string
+	Description   *string
+	Enabled       *bool
+	Mode          string // "access", "trunk" or "" to leave
+	Encapsulation string // "dot1q" or "" to leave
+	AccessVLAN    int    // 0 to leave
+	AllowedVLANs  []int  // nil to leave
+	MTU           int    // 0 to leave
 }
 
 var (
@@ -48,8 +49,14 @@ func (i Interface) Validate() error {
 	default:
 		return fmt.Errorf("mode must be \"access\" or \"trunk\", not %q", i.Mode)
 	}
-	if (i.Mode != "" || i.AccessVLAN != 0 || i.AllowedVLANs != nil) && !switchported.MatchString(i.Name) {
-		return fmt.Errorf("mode, access_vlan and allowed_vlans are switchport settings, which %s doesn't have", i.Name)
+	if i.Encapsulation != "" && i.Encapsulation != "dot1q" {
+		return fmt.Errorf("encapsulation must be \"dot1q\", not %q", i.Encapsulation)
+	}
+	if (i.Mode != "" || i.Encapsulation != "" || i.AccessVLAN != 0 || i.AllowedVLANs != nil) && !switchported.MatchString(i.Name) {
+		return fmt.Errorf("mode, encapsulation, access_vlan and allowed_vlans are switchport settings, which %s doesn't have", i.Name)
+	}
+	if i.Encapsulation != "" && i.Mode == "access" {
+		return errors.New("encapsulation is for trunk ports")
 	}
 	if i.AccessVLAN != 0 && i.Mode == "trunk" {
 		return errors.New("access_vlan is for mode \"access\"; a trunk takes allowed_vlans")
@@ -78,7 +85,10 @@ type setting struct {
 	prefix, want string
 }
 
-const allowedPrefix = "switchport trunk allowed vlan "
+const (
+	allowedPrefix       = "switchport trunk allowed vlan "
+	encapsulationPrefix = "switchport trunk encapsulation "
+)
 
 func (i Interface) settings() []setting {
 	var s []setting
@@ -91,6 +101,9 @@ func (i Interface) settings() []setting {
 			want = ""
 		}
 		s = append(s, setting{"shutdown", want})
+	}
+	if i.Encapsulation == "dot1q" {
+		s = append(s, setting{encapsulationPrefix, encapsulationPrefix + "dot1q"})
 	}
 	if i.Mode != "" {
 		s = append(s, setting{"switchport mode ", "switchport mode " + i.Mode})
@@ -316,10 +329,19 @@ func (i Interface) RemoveCommands(config string) []string {
 		return nil
 	}
 	var cmds []string
+	var resetEncapsulation string
 	for _, s := range i.settings() {
 		if got := s.got(lines); got != "" && got == s.want {
-			cmds = append(cmds, s.reset())
+			if s.prefix == encapsulationPrefix {
+				resetEncapsulation = s.reset()
+			} else {
+				cmds = append(cmds, s.reset())
+			}
 		}
+	}
+	// Reset trunk mode before restoring default encapsulation.
+	if resetEncapsulation != "" {
+		cmds = append(cmds, resetEncapsulation)
 	}
 	if len(cmds) == 0 {
 		return nil

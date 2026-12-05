@@ -154,7 +154,12 @@ func validateIOSHostname(cfg cty.Value) tfdiags.Diagnostics {
 }
 
 func iosInterfaceFrom(v cty.Value) ios.Interface {
-	i := ios.Interface{Name: stringOr(v.GetAttr("name"), ""), Description: optString(v.GetAttr("description")), Mode: stringOr(v.GetAttr("mode"), "")}
+	i := ios.Interface{
+		Name:          stringOr(v.GetAttr("name"), ""),
+		Description:   optString(v.GetAttr("description")),
+		Mode:          stringOr(v.GetAttr("mode"), ""),
+		Encapsulation: stringOr(v.GetAttr("encapsulation"), ""),
+	}
 	if e := v.GetAttr("enabled"); known(e) {
 		b := e.True()
 		i.Enabled = &b
@@ -182,7 +187,7 @@ var iosInterfaceKind = cliKind{
 	p:        iosPlatform,
 	name:     "interface",
 	keys:     []string{"name"},
-	settings: []string{"description", "enabled", "mode", "access_vlan", "allowed_vlans", "mtu"},
+	settings: []string{"description", "enabled", "mode", "encapsulation", "access_vlan", "allowed_vlans", "mtu"},
 	config:   func(v cty.Value) cliWant { return iosInterfaceFrom(v) },
 	remove:   func(v cty.Value, running string) []string { return iosInterfaceFrom(v).RemoveCommands(running) },
 	guard:    func(v cty.Value, config, address string) error { return iosInterfaceFrom(v).Guard(config, address) },
@@ -198,6 +203,7 @@ func iosInterfaceSchema() providers.Schema {
 			"description":   {Type: cty.String, Optional: true, Description: "Its description."},
 			"enabled":       {Type: cty.Bool, Optional: true, Description: "false shuts it down, true brings it up. Shutting down the interface whose address Conn3x connects to is refused."},
 			"mode":          {Type: cty.String, Optional: true, Description: "\"access\" or \"trunk\". Ethernet and Port-channel interfaces only."},
+			"encapsulation": {Type: cty.String, Optional: true, Description: "\"dot1q\" for switches that require explicit trunk encapsulation. Leave it unset on switches with fixed encapsulation."},
 			"access_vlan":   {Type: cty.Number, Optional: true, Description: "The VLAN of an access port, 1 to 4094."},
 			"allowed_vlans": {Type: cty.List(cty.Number), Optional: true, Description: "The VLANs a trunk carries. They're compared as a set, so a list IOS prints over several add lines still reads as in sync."},
 			"mtu":           {Type: cty.Number, Optional: true, Description: "MTU, 64 to 9216. The device refuses a value outside its own range."},
