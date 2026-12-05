@@ -4,7 +4,9 @@
 package hostpattern
 
 import (
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -135,12 +137,13 @@ func TestSubscripts(t *testing.T) {
 	}
 	all := []string{"cobweb", "webbing", "weber", "db1", "web0"}
 	for pattern, want := range map[string]string{
-		"webservers[0]":             "cobweb",
-		"webservers[-1]":            "weber",
-		"webservers[0:2]":           "cobweb webbing",
-		"webservers[1:]":            "webbing weber",
-		"webservers[:3]":            "cobweb webbing weber",
-		"webservers[9]":             "",
+		"webservers[0]":   "cobweb",
+		"webservers[-1]":  "weber",
+		"webservers[0:2]": "cobweb webbing",
+		"webservers[1:]":  "webbing weber",
+		"webservers[:3]":  "cobweb webbing weber",
+		"webservers[9]":   "",
+		"webservers[" + strconv.Itoa(math.MinInt) + "]": "",
 		"all[-1]":                   "db1",
 		"webservers[0]:db1":         "cobweb db1",
 		"webservers:!webservers[0]": "webbing weber",

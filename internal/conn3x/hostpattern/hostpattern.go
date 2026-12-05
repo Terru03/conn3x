@@ -83,7 +83,7 @@ func (s *subscript) pick(hosts []string) map[string]bool {
 	}
 	picked := map[string]bool{}
 	if !s.colon {
-		if i := s.from; (i >= 0 && i < n) || (i < 0 && -i <= n) {
+		if i := s.from; i >= -n && i < n {
 			picked[hosts[at(i)]] = true
 		}
 		return picked
