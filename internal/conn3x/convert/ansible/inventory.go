@@ -611,6 +611,12 @@ func unquote(s string) string {
 }
 
 func (inv *Inventory) readYAML(root *yaml.Node) error {
+	if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
+		return nil
+	}
+	if root.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: the top level must be a mapping of group names, such as all:, not %s", root.Line, yamlInventoryNodeType(root))
+	}
 	m := mapping(root)
 	// A plugin config, such as amazon.aws.aws_ec2's, is a program for
 	// Ansible to run, not hosts, so its keys would read as empty groups.
@@ -619,15 +625,22 @@ func (inv *Inventory) readYAML(root *yaml.Node) error {
 		return fmt.Errorf("this is a config for the %s inventory plugin, not an inventory; Conn3x can't run inventory plugins, so list the hosts in an INI or YAML file instead", p.Value)
 	}
 	for name, g := range m {
-		if err := inv.yamlGroup(name, g); err != nil {
+		if err := inv.yamlGroup(name, g, nil); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (inv *Inventory) yamlGroup(name string, node *yaml.Node) error {
+func (inv *Inventory) yamlGroup(name string, node *yaml.Node, parent *groupDef) error {
+	if node != nil && node.Kind != yaml.MappingNode && !(node.Kind == yaml.ScalarNode && node.Tag == "!!null") {
+		inv.Warnings = append(inv.Warnings, fmt.Sprintf("group %q is %s, not a mapping of hosts, vars and children, so it was skipped", name, yamlInventoryNodeType(node)))
+		return nil
+	}
 	g := inv.group(name)
+	if parent != nil {
+		parent.children = append(parent.children, name)
+	}
 	m := mapping(node)
 	keys := []string{"hosts", "vars", "children"}
 	for _, key := range slices.Sorted(maps.Keys(m)) {
@@ -665,12 +678,24 @@ func (inv *Inventory) yamlGroup(name string, node *yaml.Node) error {
 		g.vars[k] = scalar(v)
 	}
 	for child, cn := range children {
-		g.children = append(g.children, child)
-		if err := inv.yamlGroup(child, cn); err != nil {
+		if err := inv.yamlGroup(child, cn, g); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func yamlInventoryNodeType(n *yaml.Node) string {
+	switch {
+	case n.Kind == yaml.SequenceNode:
+		return "a list"
+	case n.Kind == yaml.AliasNode:
+		return "an alias"
+	case n.Tag == "!!str":
+		return "a string"
+	default:
+		return "a scalar"
+	}
 }
 
 // yamlGroupEntries reads a group's hosts, vars or children as Ansible's yaml

@@ -31,6 +31,8 @@ func TestReadInventoryRefuses(t *testing.T) {
 		"space.ini":     {"[ web ]\nweb1\n", `line 1: "[ web ]" isn't a section header`},
 		"bad.yml":       {"all: [\n", "bad.yml:"},
 		"bad.json":      {"all: [\n", "bad.json:"},
+		"list.yml":      {"- web1\n- web2\n", "top level must be a mapping of group names, such as all:, not a list"},
+		"scalar.yaml":   {"web1\n", "top level must be a mapping of group names, such as all:, not a string"},
 		"range":         {"all:\n  hosts:\n    'web[3:1]': {}\n", `host pattern "web[3:1]"`},
 		"range.yml":     {"all:\n  hosts:\n    'web[3:1]': {}\n", `host pattern "web[3:1]"`},
 		"child.yml":     {"all:\n  children:\n    web:\n      hosts:\n        'x]': {}\n", "a ] without a ["},
@@ -118,6 +120,42 @@ func TestReadInventoryDirectoryYAMLWarnings(t *testing.T) {
 	}
 	if !slices.Equal(inv.Warnings, want) {
 		t.Errorf("warnings = %q, want %q", inv.Warnings, want)
+	}
+}
+
+func TestReadInventoryYAMLGroupKinds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hosts.yml")
+	writeFile(t, path, `all:
+  hosts:
+    db1:
+web: web1
+parent:
+  children:
+    child: [web2]
+    empty:
+    real:
+      hosts: {web3: {}}
+`)
+	inv, err := ReadInventory(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		path + `: group "child" is a list, not a mapping of hosts, vars and children, so it was skipped`,
+		path + `: group "web" is a string, not a mapping of hosts, vars and children, so it was skipped`,
+	}
+	if !slices.Equal(inv.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", inv.Warnings, want)
+	}
+	if inv.Group("web") != nil || inv.Group("child") != nil {
+		t.Error("invalid group was added")
+	}
+	if inv.Group("empty") == nil || !slices.Equal(inv.Ordered("parent"), []string{"web3"}) {
+		t.Errorf("valid children lost: %v", inv.Ordered("parent"))
+	}
+	writeFile(t, path, "null\n")
+	if empty, err := ReadInventory(path); err != nil || len(empty.Ordered("all")) != 0 {
+		t.Fatalf("null inventory: %v, %v", empty, err)
 	}
 }
 
