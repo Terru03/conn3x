@@ -440,7 +440,7 @@ func TestOperation_planNextStep(t *testing.T) {
 	}{
 		"no state path": {
 			path: "",
-			want: "You didn't use the -out option",
+			want: `if you run "conn3x apply" now`,
 		},
 		"state path": {
 			path: "good plan.tfplan",

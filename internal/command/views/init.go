@@ -281,22 +281,23 @@ func (v *InitHuman) InitSuccess(cloud bool) {
 	}
 }
 
+// CONN3X: Point users at the commands this binary provides.
 func (v *InitHuman) InitSuccessCLI(cloud bool) {
 	if cloud {
 		const outputInitSuccessCLICloud = `[reset][green]
-You may now begin working with cloud backend. Try running "tofu plan" to
+You may now begin working with cloud backend. Try running "conn3x plan" to
 see any changes that are required for your infrastructure.
 
-If you ever set or change modules or OpenTofu Settings, run "tofu init"
+If you ever set or change modules or Conn3x Settings, run "conn3x init"
 again to reinitialize your working directory.`
 		_, _ = v.view.streams.Println(v.view.colorize.Color(outputInitSuccessCLICloud))
 	} else {
 		const outputInitSuccessCLI = `[reset][green]
-You may now begin working with OpenTofu. Try running "tofu plan" to see
-any changes that are required for your infrastructure. All OpenTofu commands
+You may now begin working with Conn3x. Try running "conn3x plan" to see
+any changes that are required for your infrastructure. All Conn3x commands
 should now work.
 
-If you ever set or change modules or backend configuration for OpenTofu,
+If you ever set or change modules or backend configuration for Conn3x,
 rerun this command to reinitialize your working directory. If you forget, other
 commands will detect it and remind you to do so if necessary.`
 		_, _ = v.view.streams.Println(v.view.colorize.Color(outputInitSuccessCLI))
@@ -443,12 +444,13 @@ func (v *InitJSON) InitSuccess(cloud bool) {
 	}
 }
 
+// CONN3X: Use Conn3x commands in the machine-readable hint too.
 func (v *InitJSON) InitSuccessCLI(cloud bool) {
 	if cloud {
-		const outputInitSuccessCLICloud = `You may now begin working with cloud backend. Try running "tofu plan" to see any changes that are required for your infrastructure. If you ever set or change modules or OpenTofu Settings, run "tofu init" again to reinitialize your working directory.`
+		const outputInitSuccessCLICloud = `You may now begin working with cloud backend. Try running "conn3x plan" to see any changes that are required for your infrastructure. If you ever set or change modules or Conn3x Settings, run "conn3x init" again to reinitialize your working directory.`
 		v.view.Info(outputInitSuccessCLICloud)
 	} else {
-		const outputInitSuccessCLI = `You may now begin working with OpenTofu. Try running "tofu plan" to see any changes that are required for your infrastructure. All OpenTofu commands should now work. If you ever set or change modules or backend configuration for OpenTofu, rerun this command to reinitialize your working directory. If you forget, other commands will detect it and remind you to do so if necessary.`
+		const outputInitSuccessCLI = `You may now begin working with Conn3x. Try running "conn3x plan" to see any changes that are required for your infrastructure. All Conn3x commands should now work. If you ever set or change modules or backend configuration for Conn3x, rerun this command to reinitialize your working directory. If you forget, other commands will detect it and remind you to do so if necessary.`
 		v.view.Info(outputInitSuccessCLI)
 	}
 }

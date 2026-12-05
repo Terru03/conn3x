@@ -369,8 +369,9 @@ Please wait for OpenTofu to exit or data loss may occur.
 Gracefully shutting down...
 `
 
+// CONN3X: Use the installed command in the unsaved-plan warning.
 const planHeaderNoOutput = `
-Note: You didn't use the -out option to save this plan, so OpenTofu can't guarantee to take exactly these actions if you run "tofu apply" now.
+Note: You didn't use the -out option to save this plan, so Conn3x can't guarantee to take exactly these actions if you run "conn3x apply" now.
 `
 
 const planHeaderYesOutput = `

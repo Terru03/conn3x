@@ -90,11 +90,11 @@ func TestInitViews(t *testing.T) {
 			wantJson: []map[string]any{
 				{
 					"@level":   "info",
-					"@message": "You may now begin working with cloud backend. Try running \"tofu plan\" to see any changes that are required for your infrastructure. If you ever set or change modules or OpenTofu Settings, run \"tofu init\" again to reinitialize your working directory.",
+					"@message": "You may now begin working with cloud backend. Try running \"conn3x plan\" to see any changes that are required for your infrastructure. If you ever set or change modules or Conn3x Settings, run \"conn3x init\" again to reinitialize your working directory.",
 					"@module":  "tofu.ui",
 				},
 			},
-			wantStdout: withNewline("\nYou may now begin working with cloud backend. Try running \"tofu plan\" to\nsee any changes that are required for your infrastructure.\n\nIf you ever set or change modules or OpenTofu Settings, run \"tofu init\"\nagain to reinitialize your working directory."),
+			wantStdout: withNewline("\nYou may now begin working with cloud backend. Try running \"conn3x plan\" to\nsee any changes that are required for your infrastructure.\n\nIf you ever set or change modules or Conn3x Settings, run \"conn3x init\"\nagain to reinitialize your working directory."),
 		},
 		"initSuccessCLI_non-cloud": {
 			viewCall: func(init Init) {
@@ -103,11 +103,11 @@ func TestInitViews(t *testing.T) {
 			wantJson: []map[string]any{
 				{
 					"@level":   "info",
-					"@message": "You may now begin working with OpenTofu. Try running \"tofu plan\" to see any changes that are required for your infrastructure. All OpenTofu commands should now work. If you ever set or change modules or backend configuration for OpenTofu, rerun this command to reinitialize your working directory. If you forget, other commands will detect it and remind you to do so if necessary.",
+					"@message": "You may now begin working with Conn3x. Try running \"conn3x plan\" to see any changes that are required for your infrastructure. All Conn3x commands should now work. If you ever set or change modules or backend configuration for Conn3x, rerun this command to reinitialize your working directory. If you forget, other commands will detect it and remind you to do so if necessary.",
 					"@module":  "tofu.ui",
 				},
 			},
-			wantStdout: withNewline("\nYou may now begin working with OpenTofu. Try running \"tofu plan\" to see\nany changes that are required for your infrastructure. All OpenTofu commands\nshould now work.\n\nIf you ever set or change modules or backend configuration for OpenTofu,\nrerun this command to reinitialize your working directory. If you forget, other\ncommands will detect it and remind you to do so if necessary."),
+			wantStdout: withNewline("\nYou may now begin working with Conn3x. Try running \"conn3x plan\" to see\nany changes that are required for your infrastructure. All Conn3x commands\nshould now work.\n\nIf you ever set or change modules or backend configuration for Conn3x,\nrerun this command to reinitialize your working directory. If you forget, other\ncommands will detect it and remind you to do so if necessary."),
 		},
 		"initializingModules_upgrade": {
 			viewCall: func(init Init) {
