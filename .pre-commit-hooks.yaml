@@ -1,0 +1,13 @@
+- id: conn3x-fmt
+  name: conn3x fmt
+  description: Formats Conn3x configuration files. Requires conn3x on PATH.
+  entry: conn3x fmt --
+  language: system
+  files: '\.(tf|tofu|tfvars|circuit\.hcl)$'
+- id: conn3x-lint
+  name: conn3x lint
+  description: Checks circuits for what the grader marks down. Requires conn3x on PATH.
+  entry: conn3x lint
+  language: system
+  files: '\.(hcl|tf|tofu|sh)$'
+  pass_filenames: false
