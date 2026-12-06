@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	batchSizeHelp   = `Roll the batched circuit out this many hosts at a time, or this percentage of the hosts that change, such as "20%". Overrides the circuit's batch_size for this run.`
-	maxFailuresHelp = `How many hosts may fail before no more batches start, or what percentage of the hosts that change, such as "20%". Overrides the circuit's max_failures for this run.`
+	batchSizeHelp   = `Roll the batched circuit out this many hosts at a time, or this percentage of the hosts that change, such as "20%". A comma list, such as 1,5,50%, gives each batch's size in turn, and the last repeats. Overrides the circuit's batch_size for this run.`
+	maxFailuresHelp = `How many hosts may fail before no more batches start, or a percentage of the batch running, such as "20%", counting the hosts failed in batches before it. A batch whose every host fails stops the rollout either way. Overrides the circuit's max_failures for this run.`
 
 	// batchCircuitEnv narrows a batch's -limit to the circuit rolling out
 	// (see tofu.Conn3xCLILimitCircuit).
@@ -127,7 +127,7 @@ func batchesFor(batches []configs.Conn3xBatch, size, maxFailures string) ([]conf
 	for i := range out {
 		if size != "" {
 			var err error
-			if out[i].Size, out[i].Percent, err = configs.ParseConn3xBatchSize(size); err != nil {
+			if out[i].Sizes, err = configs.ParseConn3xBatchSizes(size); err != nil {
 				return nil, fmt.Errorf("-batch-size: %s", err)
 			}
 		}
@@ -198,10 +198,8 @@ type batchStream struct {
 // rollout is one batched circuit's hosts, cut into batches.
 type rollout struct {
 	configs.Conn3xBatch
-	size     int
-	batches  [][]string
-	failures int    // how many hosts may fail
-	limit    string // max_failures as written, for messages
+	batches [][]string
+	limit   string // max_failures as written, for messages
 }
 
 // apply plans everything, asks, and rolls each batched circuit out in
@@ -224,12 +222,14 @@ func (r *batchRun) apply(bs []configs.Conn3xBatch) int {
 		if len(hosts) == 0 {
 			continue
 		}
-		ro := rollout{Conn3xBatch: b, size: b.Of(len(hosts)), failures: b.FailuresOf(len(hosts)), limit: strconv.Itoa(b.MaxFailures)}
+		ro := rollout{Conn3xBatch: b, limit: strconv.Itoa(b.MaxFailures)}
 		if b.FailedPercent > 0 {
-			ro.limit = fmt.Sprintf("%d%% (%d of %d %s)", b.FailedPercent, ro.failures, len(hosts), plural(len(hosts), "host", "hosts"))
+			ro.limit = fmt.Sprintf("%d%%", b.FailedPercent)
 		}
-		for chunk := range slices.Chunk(hosts, ro.size) {
-			ro.batches = append(ro.batches, chunk)
+		rest := hosts
+		for _, size := range b.Of(len(hosts)) {
+			ro.batches = append(ro.batches, rest[:size])
+			rest = rest[size:]
 		}
 		rollouts = append(rollouts, ro)
 		total += len(ro.batches)
@@ -256,11 +256,17 @@ func (r *batchRun) apply(bs []configs.Conn3xBatch) int {
 	}
 	for _, ro := range rollouts {
 		hosts := 0
-		for _, batch := range ro.batches {
+		sizes := make([]string, len(ro.batches))
+		for i, batch := range ro.batches {
 			hosts += len(batch)
+			sizes[i] = strconv.Itoa(len(batch))
 		}
-		fmt.Fprintf(r.out, "\nCircuit %q changes %d %s, which roll out in %d %s of up to %d. No more batches start once more than %d %s failed.\n",
-			ro.Circuit, hosts, plural(hosts, "host", "hosts"), len(ro.batches), plural(len(ro.batches), "batch", "batches"), ro.size, ro.failures, plural(ro.failures, "host has", "hosts have"))
+		stop := fmt.Sprintf("more than %d %s failed", ro.MaxFailures, plural(ro.MaxFailures, "host has", "hosts have"))
+		if ro.FailedPercent > 0 {
+			stop = fmt.Sprintf("the hosts that have failed are more than %d%% of the batch running", ro.FailedPercent)
+		}
+		fmt.Fprintf(r.out, "\nCircuit %q changes %d %s, which roll out in %d %s: %s. No more batches start once %s, or once every host in a batch has failed.\n",
+			ro.Circuit, hosts, plural(hosts, "host", "hosts"), len(ro.batches), plural(len(ro.batches), "batch", "batches"), strings.Join(sizes, ", "), stop)
 	}
 	if len(rollouts) > 1 {
 		fmt.Fprintln(r.out, "\nEach circuit rolls out after the one before it, in this order.")
@@ -369,25 +375,38 @@ func (r *batchRun) rollOut(whole *batchPlan, ro rollout, named bool, later []str
 			r.errorf("batch %d's plan changes more than circuit %q:\n  %s\nApply those first, with -target or without batch_size.", i+1, ro.Circuit, strings.Join(others, "\n  "))
 			return nil, false
 		}
-		if r.applyPlan(plan) == 0 {
-			continue
+		var batchFailed []string
+		if r.applyPlan(plan) != 0 {
+			// What's still to change on the batch's hosts is what failed there.
+			left, code := r.plan(batch, batchCircuitEnv+"="+ro.Circuit, io.Discard)
+			if code == 1 {
+				r.errorf("batch failed, and the plan to see which hosts failed did too. No more batches start.")
+				return nil, false
+			}
+			if left != nil { // nil when nothing is left: what failed wasn't a step
+				batchFailed, _ = left.circuitHosts(ro.Circuit, r.hosts)
+				failed = append(failed, batchFailed...)
+			}
 		}
-		// What's still to change on the batch's hosts is what failed there.
-		left, code := r.plan(batch, batchCircuitEnv+"="+ro.Circuit, io.Discard)
-		if code == 1 {
-			r.errorf("batch failed, and the plan to see which hosts failed did too. No more batches start.")
-			return nil, false
+		// As Ansible does, after every batch, even one that went well: a
+		// batch whose every host failed stops the rollout whatever
+		// max_failures says, and a percentage is of the batch that ran,
+		// counting the hosts failed in batches before it.
+		var why string
+		switch {
+		case len(batchFailed) >= len(batch):
+			why = fmt.Sprintf("every host in batch %d failed", i+1)
+		case len(failed) > ro.FailuresOf(len(batch)) && ro.FailedPercent > 0:
+			why = fmt.Sprintf("%d %s failed, more than max_failures = %s of batch %d's %d %s", len(failed), plural(len(failed), "host", "hosts"), ro.limit, i+1, len(batch), plural(len(batch), "host", "hosts"))
+		case len(failed) > ro.FailuresOf(len(batch)):
+			why = fmt.Sprintf("%d %s failed, more than max_failures = %s", len(failed), plural(len(failed), "host", "hosts"), ro.limit)
 		}
-		if left != nil { // nil when nothing is left: what failed wasn't a step
-			batchFailed, _ := left.circuitHosts(ro.Circuit, r.hosts)
-			failed = append(failed, batchFailed...)
-		}
-		if len(failed) > ro.failures {
+		if why != "" {
 			var notReached []string
 			for _, rest := range ro.batches[i+1:] {
 				notReached = append(notReached, rest...)
 			}
-			msg := fmt.Sprintf("%d %s failed, more than max_failures = %s, so no more batches start.\n  Failed: %s", len(failed), plural(len(failed), "host", "hosts"), ro.limit, strings.Join(failed, ", "))
+			msg := fmt.Sprintf("%s, so no more batches start.\n  Failed: %s", why, strings.Join(failed, ", "))
 			if len(notReached) > 0 {
 				msg += "\n  Not reached: " + strings.Join(notReached, ", ")
 			}
