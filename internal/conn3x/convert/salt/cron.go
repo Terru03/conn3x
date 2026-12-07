@@ -102,7 +102,6 @@ func (t *tree) cronState(d *decl, s *step, name string) (string, string) {
 	if t.cronFiles[job.Name] {
 		return "", fmt.Sprintf("would keep its job in /etc/cron.d/%s, which another cron state's step already writes; give one an identifier", job.Name)
 	}
-	t.cronFiles[job.Name] = true
 	s.attrs = append(s.attrs, [2]any{"schedule", when}, [2]any{"command", cmd})
 	if user != "root" {
 		s.attrs = append(s.attrs, [2]any{"user", user})
@@ -118,5 +117,6 @@ func (t *tree) cronState(d *decl, s *step, name string) (string, string) {
 		}
 		s.notes = append(s.notes, "comment dropped: Salt writes it above the line, and a cron step's file has no comment.")
 	}
+	t.cronFiles[job.Name] = true
 	return job.Name, ""
 }

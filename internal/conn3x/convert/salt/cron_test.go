@@ -25,6 +25,38 @@ type converted struct {
 	args           map[string]cty.Value
 }
 
+func TestRejectedCronStateDoesNotReserveFile(t *testing.T) {
+	dir := t.TempDir()
+	src := `rejected:
+  cron.present:
+    - name: /opt/rejected
+    - identifier: shared
+    - comment: false
+accepted:
+  cron.present:
+    - name: /opt/accepted
+    - identifier: shared
+another:
+  cron.present:
+    - name: /opt/another
+    - identifier: shared
+`
+	if err := os.WriteFile(filepath.Join(dir, "jobs.sls"), []byte(src), 0600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Convert(dir, "jobs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Converted != 1 || len(res.Review) != 2 || !strings.Contains(res.Review[0].Reason, "sets comment") ||
+		!strings.Contains(res.Review[1].Reason, "another cron state's step already writes") {
+		t.Fatalf("converted %d, review %+v", res.Converted, res.Review)
+	}
+	if !regexp.MustCompile(`command\s*=\s*"/opt/accepted"`).Match(res.HCL) {
+		t.Fatalf("accepted command missing:\n%s", res.HCL)
+	}
+}
+
 var fileCall = regexp.MustCompile(`files/[^"]+`)
 
 // convertedSteps converts sls, which must convert whole, and reads back
