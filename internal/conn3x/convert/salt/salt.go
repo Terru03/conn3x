@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hclwrite"
@@ -680,19 +681,33 @@ func fnmatch(p, s string) bool {
 		case '?':
 			b.WriteString(".")
 		case '[':
-			j := strings.IndexByte(p[i+1:], ']')
+			start := i + 1
+			end := start
+			if end < len(p) && p[end] == '!' {
+				end++
+			}
+			if end < len(p) && p[end] == ']' {
+				end++
+			}
+			j := strings.IndexByte(p[end:], ']')
 			if j < 0 {
 				b.WriteString(`\[`)
 				continue
 			}
-			class := p[i+1 : i+1+j]
+			end += j
+			class := strings.ReplaceAll(p[start:end], `\`, `\\`)
+			class = strings.ReplaceAll(class, "]", `\]`)
 			if strings.HasPrefix(class, "!") {
 				class = "^" + class[1:]
+			} else if strings.HasPrefix(class, "^") {
+				class = `\` + class
 			}
-			b.WriteString("[" + strings.ReplaceAll(class, `\`, `\\`) + "]")
-			i += j + 1
+			b.WriteString("[" + class + "]")
+			i = end
 		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
+			_, size := utf8.DecodeRuneInString(p[i:])
+			b.WriteString(regexp.QuoteMeta(p[i : i+size]))
+			i += size - 1
 		}
 	}
 	re, err := regexp.Compile(`^(?s:` + b.String() + `)$`)
