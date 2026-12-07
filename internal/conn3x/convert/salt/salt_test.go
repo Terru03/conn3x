@@ -568,6 +568,29 @@ func TestOrderMatchesSalt(t *testing.T) {
 	}
 }
 
+func TestConvertRefusesMalformedDirectives(t *testing.T) {
+	for _, tc := range []struct{ input, reason string }{
+		{"include: common", "include must be a YAML list"},
+		{"include: {base: common}", "include must be a YAML list"},
+		{"exclude: {id: keep}", "exclude must be a YAML list"},
+		{"extend: [keep]", "extend must be a YAML mapping"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "example.sls"), []byte(tc.input+"\nkeep:\n  pkg.installed: []\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			res, err := Convert(dir, "example")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Converted != 0 || len(res.Review) != 1 || !strings.Contains(res.Review[0].Reason, tc.reason) {
+				t.Fatalf("converted %d, review %+v, want %q", res.Converted, res.Review, tc.reason)
+			}
+		})
+	}
+}
+
 func TestConvertErrors(t *testing.T) {
 	for sls, want := range map[string]string{
 		"missing":  "no SLS missing in testdata/tree: neither missing.sls nor missing/init.sls",

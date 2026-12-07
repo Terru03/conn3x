@@ -211,6 +211,19 @@ func (t *tree) render(sls string) []*ident {
 			seen[k.Value] = true
 		}
 	}
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		k, v := top.Content[i], top.Content[i+1]
+		switch k.Value {
+		case "include", "exclude":
+			if v.Kind != yaml.SequenceNode {
+				return whole(fmt.Sprintf("%s must be a YAML list (line %d)", k.Value, k.Line))
+			}
+		case "extend":
+			if v.Kind != yaml.MappingNode {
+				return whole(fmt.Sprintf("extend must be a YAML mapping (line %d)", k.Line))
+			}
+		}
+	}
 	var own, out []*ident
 	var includes []*yaml.Node
 	for i := 0; i+1 < len(top.Content); i += 2 {
