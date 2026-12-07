@@ -568,6 +568,30 @@ func TestOrderMatchesSalt(t *testing.T) {
 	}
 }
 
+func TestRejectedSLSLeavesNoPartialStatesOrDirectives(t *testing.T) {
+	dir := t.TempDir()
+	for file, src := range map[string]string{
+		"root.sls": "include: [bad, good]\nkeep:\n  pkg.installed: []\n",
+		"bad.sls":  "exclude: [{id: keep}]\nextend:\n  keep:\n    pkg.installed:\n      - name: wrong\nrecover:\n  pkg.removed: []\nkeep:\n  pkg.removed: []\n",
+		"good.sls": "recover:\n  pkg.installed: []\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := Convert(dir, "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Converted != 2 || len(res.Review) != 1 || res.Review[0].Task != "SLS bad" {
+		t.Fatalf("converted %d, review %+v", res.Converted, res.Review)
+	}
+	hcl := string(res.HCL)
+	if !strings.Contains(hcl, `name = "keep"`) || !strings.Contains(hcl, `name = "recover"`) || strings.Contains(hcl, `name = "wrong"`) {
+		t.Fatalf("rejected file changed accepted states:\n%s", hcl)
+	}
+}
+
 func TestConvertErrors(t *testing.T) {
 	for sls, want := range map[string]string{
 		"missing":  "no SLS missing in testdata/tree: neither missing.sls nor missing/init.sls",

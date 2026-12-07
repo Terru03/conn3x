@@ -213,16 +213,18 @@ func (t *tree) render(sls string) []*ident {
 	}
 	var own, out []*ident
 	var includes []*yaml.Node
+	var extends, excludes []extension
+	byID := map[string]*ident{}
 	for i := 0; i+1 < len(top.Content); i += 2 {
 		k, v := top.Content[i], top.Content[i+1]
 		switch k.Value {
 		case "include":
 			includes = v.Content
 		case "extend":
-			t.extends = append(t.extends, extension{file, sls, v})
+			extends = append(extends, extension{file, sls, v})
 		case "exclude":
 			for _, n := range v.Content {
-				t.excludes = append(t.excludes, extension{file, sls, n})
+				excludes = append(excludes, extension{file, sls, n})
 			}
 		default:
 			id := &ident{id: k.Value, sls: sls}
@@ -230,13 +232,22 @@ func (t *tree) render(sls string) []*ident {
 			for _, d := range id.decls {
 				d.when = conds[k.Line]
 			}
-			if t.byID[id.id] != nil {
-				return whole(fmt.Sprintf("has the ID %s, which %s has too; Salt needs IDs unique", id.id, t.byID[id.id].sls))
+			other := t.byID[id.id]
+			if other == nil {
+				other = byID[id.id]
 			}
-			t.byID[id.id] = id
+			if other != nil {
+				return whole(fmt.Sprintf("has the ID %s, which %s has too; Salt needs IDs unique", id.id, other.sls))
+			}
+			byID[id.id] = id
 			own = append(own, id)
 		}
 	}
+	for _, id := range own {
+		t.byID[id.id] = id
+	}
+	t.extends = append(t.extends, extends...)
+	t.excludes = append(t.excludes, excludes...)
 	out = own
 	for _, n := range includes {
 		inc, ok := text1(n)
