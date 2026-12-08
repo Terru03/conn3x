@@ -231,6 +231,19 @@ func (tp *top) readRoster() error {
 			tp.add(false, "minion "+m.id, tp.roster, m.line, "has no host or settings, so salt-ssh skips it, and so does the converter")
 			continue
 		}
+		var missing []string
+		if m.user == "" {
+			missing = append(missing, "user")
+		}
+		if m.port == "" {
+			missing = append(missing, "port")
+		}
+		if m.priv == "" {
+			missing = append(missing, "priv")
+		}
+		if len(missing) > 0 {
+			m.notes = append(m.notes, "has no "+listed(missing...)+" in the roster. Check the Salt master config's roster_defaults for these settings before applying.")
+		}
 		tp.minions = append(tp.minions, m)
 	}
 	slices.SortFunc(tp.minions, func(a, b *minion) int { return strings.Compare(a.id, b.id) })
