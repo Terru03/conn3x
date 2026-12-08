@@ -76,11 +76,25 @@ func ConvertTop(dir, roster, pillar string) (convert.Result, error) {
 func readTop(dir, roster, pillar string) (*top, error) {
 	tp := &top{dir: dir, roster: roster, res: convert.Result{Unit: "state", NotesOnce: true}}
 	doc, err := readYAML(filepath.Join(dir, "top.sls"))
+	if errors.Is(err, errSaltYAMLJinja) {
+		tp.add(true, "top.sls", "top.sls", 0, errSaltYAMLJinja.Error())
+		return tp, nil
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("no top.sls in %s; to convert one SLS without it, name it with -sls", dir)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if roster != "" {
+		err := tp.readRoster()
+		switch {
+		case errors.Is(err, errSaltYAMLJinja):
+			tp.add(true, "roster", roster, 0, errSaltYAMLJinja.Error())
+			tp.roster = ""
+		case err != nil:
+			return nil, err
+		}
 	}
 	for i := 0; i+1 < len(doc.Content); i += 2 {
 		k, v := doc.Content[i], doc.Content[i+1]
@@ -92,12 +106,7 @@ func readTop(dir, roster, pillar string) (*top, error) {
 			return nil, fmt.Errorf("top.sls line %d: base isn't a mapping of targets", v.Line)
 		}
 		for j := 0; j+1 < len(v.Content); j += 2 {
-			tp.entries = append(tp.entries, readEntry(v.Content[j], v.Content[j+1], roster != ""))
-		}
-	}
-	if roster != "" {
-		if err := tp.readRoster(); err != nil {
-			return nil, err
+			tp.entries = append(tp.entries, readEntry(v.Content[j], v.Content[j+1], tp.roster != ""))
 		}
 	}
 	tp.resolve()
@@ -105,12 +114,16 @@ func readTop(dir, roster, pillar string) (*top, error) {
 		if roster == "" {
 			return nil, errors.New("-pillar needs -roster: Salt compiles pillar for each minion, and the roster names them")
 		}
-		if err := tp.readPillar(pillar); err != nil {
+		if tp.roster == "" {
+			tp.add(true, "pillar", pillar, 0, "needs a roster the converter can read to compile pillar for each minion")
+		} else if err := tp.readPillar(pillar); err != nil {
 			return nil, err
 		}
 	}
 	return tp, nil
 }
+
+var errSaltYAMLJinja = errors.New("has Jinja, which the converter doesn't render in a top file or roster yet")
 
 // readYAML reads a top file or roster, which Salt renders with Jinja then
 // YAML, as a mapping.
@@ -121,11 +134,14 @@ func readYAML(path string) (*yaml.Node, error) {
 	}
 	text := string(b)
 	first, _, _ := strings.Cut(text, "\n")
+	renderer, explicit := strings.CutPrefix(first, "#!")
+	renderer = strings.TrimSpace(renderer)
 	switch {
-	case strings.HasPrefix(first, "#!") && strings.TrimSpace(first[2:]) != "yaml":
+	case explicit && renderer != "yaml" && renderer != "jinja|yaml":
 		return nil, fmt.Errorf("%s starts with the renderer line %s, and only YAML converts", path, strings.TrimSpace(first))
-	case strings.Contains(text, "{%") || strings.Contains(text, "{{") || strings.Contains(text, "{#"):
-		return nil, fmt.Errorf("%s has Jinja, which the converter doesn't render in a top file or roster yet", path)
+	case explicit && renderer == "jinja|yaml",
+		strings.Contains(text, "{%") || strings.Contains(text, "{{") || strings.Contains(text, "{#"):
+		return nil, fmt.Errorf("%s %w", path, errSaltYAMLJinja)
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(b, &doc); err != nil {

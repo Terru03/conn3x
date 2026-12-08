@@ -333,10 +333,9 @@ func TestConvertTopNoRoster(t *testing.T) {
 
 func TestConvertTopErrors(t *testing.T) {
 	for files, want := range map[string]string{
-		"":                              "no top.sls in",
-		"{% if 1 %}base: {}{% endif %}": "has Jinja",
-		"- base":                        "isn't a mapping",
-		"base: [a]":                     "base isn't a mapping of targets",
+		"":          "no top.sls in",
+		"- base":    "isn't a mapping",
+		"base: [a]": "base isn't a mapping of targets",
 	} {
 		m := map[string]string{}
 		if files != "" {
