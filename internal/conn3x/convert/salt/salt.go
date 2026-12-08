@@ -161,26 +161,57 @@ type notRead struct{ rel, why string }
 func (e notRead) Error() string { return e.rel + " " + e.why }
 
 // find gives the file Salt reads for sls: name.sls first, else name/init.sls.
-// Only a regular file of at most maxSLS is read: a FIFO or a device would
-// block or never end, and a link could reach outside the tree.
+// Links may resolve to a regular file of at most maxSLS inside the tree.
 func find(dir, sls string) (string, []byte, error) {
+	rootDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	rootDir, err = filepath.EvalSymlinks(rootDir)
+	if err != nil {
+		return "", nil, err
+	}
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return "", nil, err
+	}
+	defer root.Close()
 	base := strings.ReplaceAll(sls, ".", "/")
 	for _, rel := range []string{base + ".sls", base + "/init.sls"} {
-		path := filepath.Join(dir, filepath.FromSlash(rel))
-		st, err := os.Lstat(path)
+		real, err := filepath.EvalSymlinks(filepath.Join(rootDir, filepath.FromSlash(rel)))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		inside, err := filepath.Rel(rootDir, real)
+		if err != nil || !filepath.IsLocal(inside) {
+			return "", nil, notRead{rel, "resolves outside the Salt tree"}
+		}
+		st, err := root.Lstat(inside)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			continue
 		case err != nil:
 			return "", nil, err
 		case !st.Mode().IsRegular():
-			return "", nil, notRead{rel, "isn't a regular file, such as a link or a FIFO, which the converter doesn't read"}
+			return "", nil, notRead{rel, "doesn't resolve to a regular file inside the tree"}
 		case st.Size() > maxSLS:
 			return "", nil, notRead{rel, fmt.Sprintf("is larger than %d MiB, which the converter doesn't read", maxSLS>>20)}
 		}
-		f, err := os.Open(path)
+		f, err := root.Open(inside)
 		if err != nil {
 			return "", nil, err
+		}
+		opened, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return "", nil, err
+		}
+		if !opened.Mode().IsRegular() || !os.SameFile(st, opened) {
+			f.Close()
+			return "", nil, notRead{rel, "changed while the converter opened it"}
 		}
 		// The file could grow after the Lstat.
 		b, err := io.ReadAll(io.LimitReader(f, maxSLS+1))
