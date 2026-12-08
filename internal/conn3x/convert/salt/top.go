@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -208,8 +209,6 @@ func readEntry(k, v *yaml.Node, resolving bool) *entry {
 	return e
 }
 
-var digits = regexp.MustCompile(`^[0-9]+$`)
-
 // readRoster reads a flat salt-ssh roster: minion ID to the host, or to its
 // settings (salt/roster/flat.py, salt/utils/roster_matcher.py get_data).
 func (tp *top) readRoster() error {
@@ -249,11 +248,12 @@ func (m *minion) settings(v *yaml.Node) {
 		case "user":
 			m.user = x.Value
 		case "port":
-			if x.Kind != yaml.ScalarNode || !digits.MatchString(x.Value) {
-				m.review = append(m.review, fmt.Sprintf("sets port to %s, which isn't a port number", show(x)))
+			port, err := strconv.ParseUint(x.Value, 10, 16)
+			if x.Kind != yaml.ScalarNode || err != nil || port == 0 {
+				m.review = append(m.review, fmt.Sprintf("sets port to %s, which isn't a port number from 1 through 65535", show(x)))
 				continue
 			}
-			m.port = x.Value
+			m.port = strconv.FormatUint(port, 10)
 		case "priv":
 			if x.Value == "agent-forwarding" {
 				m.review = append(m.review, "logs in through ssh agent forwarding (priv: agent-forwarding); set the circuit's login yourself")
