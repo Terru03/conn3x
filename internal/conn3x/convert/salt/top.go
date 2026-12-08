@@ -218,8 +218,13 @@ func (tp *top) readRoster() error {
 		return err
 	}
 	tp.minions = []*minion{}
+	seen := map[string]int{}
 	for i := 0; i+1 < len(doc.Content); i += 2 {
 		k, v := doc.Content[i], doc.Content[i+1]
+		if first, ok := seen[k.Value]; ok {
+			return fmt.Errorf("%s line %d: duplicate minion ID %q (first seen on line %d)", tp.roster, k.Line, k.Value, first)
+		}
+		seen[k.Value] = k.Line
 		// salt-ssh reaches a minion without a host by its ID (salt/client/ssh).
 		m := &minion{id: k.Value, host: k.Value, line: k.Line}
 		switch {
