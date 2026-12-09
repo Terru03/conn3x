@@ -182,6 +182,26 @@ func TestLinksInTree(t *testing.T) {
 				t.Errorf("%s, want %q", got, tc.want)
 			}
 
+			if err := os.WriteFile(filepath.Join(dir, "caller.sls"), []byte("include: [s]\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			included, err := Convert(dir, "caller")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if len(included.Review) != 0 || included.Converted != 1 {
+					t.Errorf("include converted %d, review %v", included.Converted, included.Review)
+				}
+			} else {
+				_, why, _ := strings.Cut(tc.want, " ")
+				if len(included.Review) != 1 || included.Review[0].Task != "include s" ||
+					included.Review[0].File != "caller.sls" || included.Review[0].Line != 1 ||
+					!strings.Contains(included.Review[0].Reason, why) {
+					t.Errorf("include review %v, want %q at caller.sls line 1", included.Review, why)
+				}
+			}
+
 			// The same link in a pillar tree.
 			pdir := filepath.Join(base, "p")
 			if err := os.Rename(dir, pdir); err != nil {
